@@ -456,8 +456,14 @@ private struct MoodleAttendanceSubmissionView: View {
         return outcome.allowsAttendanceLinkSharing
     }
 
+    /// Quick check-in codes expire within a minute and reloading one may submit
+    /// it again, so only Moodle's own attendance links are shared or re-verified.
+    private var isQuickCheckIn: Bool {
+        MoodleAttendanceQRCode.isQuickCheckIn(attendanceURL)
+    }
+
     private var shouldShowSharePrompt: Bool {
-        hasConfirmedAttendance && !hasDismissedSharePrompt && !shouldShowWebResponse
+        hasConfirmedAttendance && !isQuickCheckIn && !hasDismissedSharePrompt && !shouldShowWebResponse
     }
 
     var body: some View {
@@ -497,7 +503,7 @@ private struct MoodleAttendanceSubmissionView: View {
                 .accessibilityLabel("回到主頁")
             }
 
-            if showsWebResponse, outcome?.kind != .requiresAction {
+            if showsWebResponse, outcome?.opensWebResponseAutomatically != true {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("摘要") {
                         showsWebResponse = false
@@ -525,7 +531,7 @@ private struct MoodleAttendanceSubmissionView: View {
                         detail: "已用相同 Session 向 M 園區重新查核"
                     )
                     showsWebResponse = false
-                case .requiresAction:
+                case .requiresAction, .pending:
                     verificationState = .warning("M 園區仍顯示可填寫表單，無法確認這次點名已寫入。")
                     showsWebResponse = true
                 case .expired, .failed:
@@ -540,7 +546,7 @@ private struct MoodleAttendanceSubmissionView: View {
 
             if let lastResolvedOutcome,
                (lastResolvedOutcome.kind == .recorded || lastResolvedOutcome.kind == .alreadyRecorded),
-               (newValue.kind == .unknown || newValue.kind == .requiresAction) {
+               (newValue.kind == .unknown || newValue.opensWebResponseAutomatically) {
                 return
             }
 
@@ -659,7 +665,7 @@ private struct MoodleAttendanceSubmissionView: View {
                     message: outcome.message,
                     showsVerification: false
                 )
-            case .requiresAction:
+            case .requiresAction, .pending:
                 EmptyView()
             }
         } else {
@@ -721,7 +727,7 @@ private struct MoodleAttendanceSubmissionView: View {
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                     }
-                    if showsVerification {
+                    if showsVerification, !isQuickCheckIn {
                         Button {
                             verifyAttendanceRecord()
                         } label: {
@@ -778,7 +784,9 @@ private struct MoodleAttendanceSubmissionView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("M 園區回應")
                         .font(.headline.weight(.semibold))
-                    Text(showsVerification ? "伺服器已接受點名，可再核對出席紀錄" : "伺服器未確認這次點名")
+                    Text(showsVerification
+                         ? (isQuickCheckIn ? "伺服器已接受點名" : "伺服器已接受點名，可再核對出席紀錄")
+                         : "伺服器未確認這次點名")
                         .font(.caption)
                         .foregroundStyle(Color(.secondaryLabel))
                 }
@@ -1042,6 +1050,17 @@ private struct AttendanceLinkShareSheet: UIViewControllerRepresentable {
 }
 
 enum MoodleAttendanceQRCode {
+    /// The school's NIU 快速點名 plugin. Its QR codes expire within a minute:
+    /// QR only opens `qrcheckin.php`, GPS＋QR the GPS page `checkin.php`.
+    /// GPS only has no QR; students open `checkin.php` from the Attendance activity.
+    static let quickCheckInPrefix = "/local/niuattendancequick/"
+
+    static func isQuickCheckIn(_ url: URL) -> Bool {
+        url.path.lowercased().hasPrefix(quickCheckInPrefix)
+    }
+
+    /// Normalizes Moodle's `attendance.php?qrpass&sessid`, or a quick check-in
+    /// page such as `qrcheckin.php?sessionid&code`.
     static func validatedURL(from rawValue: String) -> URL? {
         let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var components = URLComponents(string: value),
@@ -1049,9 +1068,14 @@ enum MoodleAttendanceQRCode {
               components.host?.lowercased() == "euni.niu.edu.tw",
               components.port == nil || components.port == 443,
               components.user == nil,
-              components.password == nil,
-              components.path.lowercased() == "/mod/attendance/attendance.php"
+              components.password == nil
         else { return nil }
+
+        let path = components.path.lowercased()
+        if path.hasPrefix(quickCheckInPrefix) {
+            return quickCheckInURL(components, path: path)
+        }
+        guard path == "/mod/attendance/attendance.php" else { return nil }
 
         let queryItems = components.queryItems ?? []
         guard queryItems.count == 2,
@@ -1068,9 +1092,43 @@ enum MoodleAttendanceQRCode {
             URLQueryItem(name: "qrpass", value: qrPass),
             URLQueryItem(name: "sessid", value: sessionValue)
         ]
+        components.scheme = "https"
+        components.host = "euni.niu.edu.tw"
+        components.path = path
         components.port = nil
         components.fragment = nil
         return components.url
+    }
+
+    /// The teacher's display page carries only the session; a student link
+    /// also carries the code that proves the scan.
+    private static func quickCheckInURL(_ components: URLComponents, path: String) -> URL? {
+        let page = path.dropFirst(quickCheckInPrefix.count)
+        guard components.fragment == nil,
+              page.hasSuffix(".php"),
+              page.dropLast(4).range(of: "^[a-z0-9_]+$", options: .regularExpression) != nil
+        else { return nil }
+
+        var items: [URLQueryItem] = []
+        for item in components.queryItems ?? [] {
+            let name = item.name.lowercased()
+            guard let value = item.value, value.count <= 256,
+                  !items.contains(where: { $0.name == name })
+            else { return nil }
+            items.append(URLQueryItem(name: name, value: value))
+        }
+        guard (2...4).contains(items.count),
+              let session = items.first(where: { $0.name == "sessionid" })?.value,
+              let sessionID = Int(session), sessionID > 0,
+              items.allSatisfy({ $0.name == "sessionid" || $0.value?.isEmpty == false })
+        else { return nil }
+
+        var normalized = URLComponents()
+        normalized.scheme = "https"
+        normalized.host = "euni.niu.edu.tw"
+        normalized.path = path
+        normalized.queryItems = items
+        return normalized.url
     }
 
     /// Accepts a link pasted from a classmate's message, which may include surrounding text.
@@ -1091,7 +1149,7 @@ enum MoodleAttendanceQRCode {
 
     static func sessionID(from url: URL) -> Int? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let value = components.queryItems?.first(where: { $0.name.lowercased() == "sessid" })?.value
+              let value = components.queryItems?.first(where: { ["sessid", "sessionid"].contains($0.name.lowercased()) })?.value
         else { return nil }
         return Int(value)
     }

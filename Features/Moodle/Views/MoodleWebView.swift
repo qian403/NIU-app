@@ -7,6 +7,9 @@ struct MoodleAttendanceWebOutcome: Equatable {
         case recorded
         case alreadyRecorded
         case requiresAction
+        /// Quick check-in accepted the scan but waits for the teacher; the page
+        /// must stay open in case it switches to an on-site verification code.
+        case pending
         case expired
         case failed
         case unknown
@@ -16,12 +19,12 @@ struct MoodleAttendanceWebOutcome: Equatable {
     let message: String
     let courseModuleID: Int?
 
-    var opensWebResponseAutomatically: Bool { kind == .requiresAction }
+    var opensWebResponseAutomatically: Bool { kind == .requiresAction || kind == .pending }
 
     var isTerminal: Bool {
         switch kind {
         case .recorded, .alreadyRecorded, .expired, .failed: return true
-        case .requiresAction, .unknown: return false
+        case .requiresAction, .pending, .unknown: return false
         }
     }
 
@@ -156,7 +159,7 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
-        if isQuestionActivityTarget { webView.uiDelegate = questionUIDelegate }
+        webView.uiDelegate = isQuestionActivityTarget ? questionUIDelegate : self
         webView.allowsBackForwardNavigationGestures = true
         storedWebView = webView
         return webView
@@ -207,7 +210,7 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
         questionLoginStep = .direct
         attendanceUsesManualLogin = false
         attendanceLoginPageGeneration = nil
-        storedWebView?.uiDelegate = isQuestionActivityTarget ? questionUIDelegate : nil
+        storedWebView?.uiDelegate = isQuestionActivityTarget ? questionUIDelegate : self
         self.errorMessage = nil
         self.attendanceOutcome = nil
         self.assignmentResolveAttempts = 0
@@ -1245,10 +1248,13 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
             var main = document.querySelector('#region-main') || document.body;
             var errorCodes = Array.prototype.map.call(document.querySelectorAll('a[href]'), function(link) {
                 // Moodle error-help links carry stable identifiers across languages.
-                var parts = new URL(link.href, window.location.href).pathname.split('/').filter(Boolean);
+                var url = new URL(link.href, window.location.href);
+                var queryCode = url.searchParams.get('errorcode');
+                if (queryCode) { return queryCode; }
+                var parts = url.pathname.split('/').filter(Boolean);
                 var index = parts.indexOf('error');
-                return index >= 0 && ['attendance', 'mod_attendance'].indexOf(parts[index + 1]) >= 0
-                    ? parts[index + 2] || '' : '';
+                return index >= 0 && ['attendance', 'mod_attendance', 'local_niuattendancequick']
+                    .indexOf(parts[index + 1]) >= 0 ? parts[index + 2] || '' : '';
             }).filter(Boolean);
             var hasAttendanceForm = Array.prototype.some.call(document.querySelectorAll('form'), function(form) {
                 var action = new URL(form.action || window.location.href, window.location.href);
@@ -1315,6 +1321,15 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
             return MoodleAttendanceWebOutcome(
                 kind: .expired,
                 message: "這個 QR Code 已過期，這次未完成點名。請對準老師目前顯示的最新 QR Code 重新掃描。",
+                courseModuleID: courseModuleID
+            )
+        }
+
+        if responseURL.path.lowercased().hasPrefix(MoodleAttendanceQRCode.quickCheckInPrefix),
+           let kind = quickCheckInOutcome(compactText, errorCodes: snapshot.errorCodes) {
+            return MoodleAttendanceWebOutcome(
+                kind: kind,
+                message: bestAttendanceMessage(notificationText, fallback: quickCheckInMessage(kind)),
                 courseModuleID: courseModuleID
             )
         }
@@ -1399,6 +1414,46 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
         )
     }
 
+    /// The NIU 快速點名 plugin's own wording (its zh_tw strings), compared
+    /// lowercased and without whitespace.
+    private func quickCheckInOutcome(_ compact: String, errorCodes: [String]) -> MoodleAttendanceWebOutcome.Kind? {
+        func any(_ phrases: [String]) -> Bool {
+            phrases.contains { compact.contains($0.lowercased().filter { !$0.isWhitespace }) }
+        }
+        if errorCodes.contains(where: ["qrtokenexpired", "invalidqrchallenge", "invalidgpsexceptionchallenge"].contains)
+            || any(["此 QR code 已失效", "確認流程已失效", "例外申請已過期"]) {
+            return .expired
+        }
+        if any(["QR code 驗證通過，已完成簽到", "已通過 GPS 範圍驗證並完成簽到",
+                "簽到已寫入 Attendance", "教師已確認現場複核，出席紀錄已完成"]) {
+            return .recorded
+        }
+        if errorCodes.contains(where: ["sessionnotavailable", "outsidegpsrange",
+                                       "gpsexceptiondisabled", "gpsnotconfigured"].contains)
+            || any(["本次點名尚未開放、已結束", "超出允許的", "教師未通過本次現場複核",
+                    "本次點名未開放 GPS 定位失敗例外申請"]) {
+            return .failed
+        }
+        // The waiting page also mentions 複核碼, so check it before the code pages.
+        if any(["簽到已暫存"]) { return .pending }
+        if any(["確認 QR code 簽到", "確認簽到", "現場隨機複核", "複核碼",
+                "GPS 定位簽到", "確認定位並簽到", "GPS 例外現場驗證"]) {
+            return .requiresAction
+        }
+        return nil
+    }
+
+    private func quickCheckInMessage(_ kind: MoodleAttendanceWebOutcome.Kind) -> String {
+        switch kind {
+        case .expired: return "這個 QR Code 已過期，這次未完成點名。請掃描老師目前顯示的最新 QR Code。"
+        case .recorded, .alreadyRecorded: return "M 園區已完成簽到。"
+        case .failed: return "M 園區沒有記錄這次點名。"
+        case .pending: return "簽到已暫存，請留在這個畫面等老師完成點名。"
+        case .requiresAction: return "請在 M 園區頁面完成簽到步驟。"
+        case .unknown: return "M 園區沒有回傳可確認的點名結果。"
+        }
+    }
+
     private func matchedPattern(in text: String, patterns: [String]) -> String? {
         patterns.first { text.contains($0) }
     }
@@ -1423,17 +1478,10 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
     private func matchesOriginalAttendanceEndpoint(_ urlString: String) -> Bool {
         guard let originalTargetURL,
               let expected = MoodleAttendanceQRCode.validatedURL(from: originalTargetURL),
-              let actual = MoodleAttendanceQRCode.validatedURL(from: urlString),
-              let expectedComponents = URLComponents(url: expected, resolvingAgainstBaseURL: false),
-              let actualComponents = URLComponents(url: actual, resolvingAgainstBaseURL: false)
+              let actual = MoodleAttendanceQRCode.validatedURL(from: urlString)
         else { return false }
-
-        func value(named name: String, in components: URLComponents) -> String? {
-            components.queryItems?.first(where: { $0.name.lowercased() == name })?.value
-        }
-
-        return value(named: "sessid", in: expectedComponents) == value(named: "sessid", in: actualComponents)
-            && value(named: "qrpass", in: expectedComponents) == value(named: "qrpass", in: actualComponents)
+        // Both are normalized, so a quick check-in page for another session or code never matches.
+        return expected == actual
     }
 
     private func failAsNeedsRelogin() {
@@ -1664,6 +1712,9 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
         guard !isAttendanceQRTarget || attendanceOutcome?.isTerminal != true else { return }
         print("[MoodleWeb] didFail code=\((error as NSError).code)")
         if (error as NSError).code == NSURLErrorCancelled { return }
+        // The pending page may wait minutes for the teacher; one failed refresh
+        // must not hide a verification code the student may need to show.
+        if isAttendanceQRTarget, attendanceOutcome?.kind == .pending { return }
         if isAttendanceQRTarget {
             phase = .done
             isPageReady = false
@@ -1689,6 +1740,9 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
         guard !isAttendanceQRTarget || attendanceOutcome?.isTerminal != true else { return }
         print("[MoodleWeb] provisional fail code=\((error as NSError).code)")
         if (error as NSError).code == NSURLErrorCancelled { return }
+        // The pending page may wait minutes for the teacher; one failed refresh
+        // must not hide a verification code the student may need to show.
+        if isAttendanceQRTarget, attendanceOutcome?.kind == .pending { return }
         if isAttendanceQRTarget {
             phase = .done
             isPageReady = false
@@ -1730,6 +1784,26 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
         errorMessage = nil
         isPageReady = false
         webView.reload()
+    }
+}
+
+extension MoodleWebManager: WKUIDelegate {
+    /// GPS check-in on the school's quick check-in pages is granted directly;
+    /// other M 園區 pages keep WebKit's own prompt and other sites are denied.
+    /// iOS shows its own location prompt when the app has no permission yet.
+    @available(iOS 27.0, *)
+    func webView(
+        _ webView: WKWebView,
+        requestGeolocationPermissionFor origin: WKSecurityOrigin,
+        initiatedBy frame: WKFrameInfo
+    ) async -> WKPermissionDecision {
+        let isSchool = frame.isMainFrame
+            && origin.protocol == "https"
+            && origin.host == "euni.niu.edu.tw"
+            && (origin.port == 0 || origin.port == 443)
+        guard isSchool else { return .deny }
+        guard let url = frame.request.url, MoodleAttendanceQRCode.isQuickCheckIn(url) else { return .prompt }
+        return .grant
     }
 }
 

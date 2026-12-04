@@ -27,7 +27,7 @@ func check(_ expected: MoodleAttendanceWebOutcome.Kind, _ text: String = "", url
         notifications: notification ? [.init(text: text, className: "alert", type: "")] : [], errorCodes: codes)
     let result = parser.makeAttendanceOutcome(from: snapshot)
     precondition(result.kind == expected, "Expected \(expected), got \(result.kind)")
-    precondition(result.opensWebResponseAutomatically == (expected == .requiresAction))
+    precondition(result.opensWebResponseAutomatically == (expected == .requiresAction || expected == .pending))
     checks += 1
 }
 check(.expired, "The QR code has expired, please scan the QR code again.")
@@ -58,7 +58,7 @@ for kind in [MoodleAttendanceWebOutcome.Kind.expired, .failed, .recorded, .alrea
     precondition(outcome.isTerminal)
     precondition(outcome.allowsAttendanceLinkSharing == (kind == .recorded || kind == .alreadyRecorded))
 }
-for kind in [MoodleAttendanceWebOutcome.Kind.requiresAction, .unknown] {
+for kind in [MoodleAttendanceWebOutcome.Kind.requiresAction, .pending, .unknown] {
     let outcome = MoodleAttendanceWebOutcome(kind: kind, message: "", courseModuleID: nil)
     precondition(!outcome.isTerminal)
     precondition(!outcome.allowsAttendanceLinkSharing)
@@ -77,6 +77,54 @@ for text in ["", "http://euni.niu.edu.tw/mod/attendance/attendance.php?qrpass=a&
     precondition(MoodleAttendanceQRCode.validatedURL(fromSharedText: text) == nil, text)
     checks += 1
 }
+// NIU 快速點名 (local/niuattendancequick): QR only, GPS＋QR and GPS only.
+let quick = "https://euni.niu.edu.tw/local/niuattendancequick/qrcheckin.php?sessionid=4500&code=niuq1.1796257233.56f561af77355f29799cd0f458ace2a9b3196e62e20cc325e6baef99ec3b6002"
+precondition(MoodleAttendanceQRCode.validatedURL(from: quick)?.absoluteString == quick)
+precondition(MoodleAttendanceQRCode.isQuickCheckIn(URL(string: quick)!))
+precondition(MoodleAttendanceQRCode.validatedURL(fromSharedText: "掃這個 \(quick) 。")?.absoluteString == quick)
+precondition(MoodleAttendanceQRCode.validatedURL(
+    from: quick.replacingOccurrences(of: "qrcheckin", with: "checkin")) != nil)
+for text in ["\(quick)&sessionid=1", quick.replacingOccurrences(of: "4500", with: "0"), "\(quick)#x",
+             quick.replacingOccurrences(of: "qrcheckin", with: "../x"),
+             quick.replacingOccurrences(of: "euni.", with: "evil."),
+             quick.replacingOccurrences(of: "https:", with: "http:"),
+             "https://euni.niu.edu.tw/local/niuattendancequick/qrdisplay.php?sessionid=4500",
+             "https://euni.niu.edu.tw/local/niuattendancequick/checkin.php?sessionid=4500",
+             "https://euni.niu.edu.tw/local/niuattendancequick/qrcheckin.php?sessionid=4500&code="] {
+    precondition(MoodleAttendanceQRCode.validatedURL(from: text) == nil, text)
+    checks += 1
+}
+let quickParser = Parser(originalTargetURL: quick)
+func quickPage(_ expected: MoodleAttendanceWebOutcome.Kind, _ text: String, codes: [String] = []) {
+    let snapshot = Parser.AttendancePageSnapshot(url: quick, body: text, hasAttendanceForm: false,
+        notifications: [], errorCodes: codes)
+    let result = quickParser.makeAttendanceOutcome(from: snapshot)
+    precondition(result.kind == expected, "Expected \(expected), got \(result.kind) for \(text)")
+    checks += 1
+}
+quickPage(.requiresAction, "確認 QR code 簽到\n系統已驗證您掃描的是目前有效的 QR code。請等待 3 秒後確認簽到。")
+quickPage(.pending, "簽到已暫存\n您已通過本次驗證。若被抽中，畫面會自動切換至複核碼。")
+quickPage(.requiresAction, "現場隨機複核\n請立即向教師出示")
+quickPage(.requiresAction, "GPS 定位簽到\n請允許瀏覽器取得目前位置")
+quickPage(.expired, "此 QR code 已失效，請重新掃描教師目前顯示的 QR code。")
+quickPage(.recorded, "簽到已暫存\n簽到已寫入 Attendance。")
+quickPage(.recorded, "已通過 GPS 範圍驗證並完成簽到。")
+quickPage(.failed, "您距離教師設定位置約 120 公尺，超出允許的 50 公尺範圍。")
+quickPage(.failed, "本次點名尚未開放、已結束，或您目前無法自助簽到。")
+quickPage(.failed, "教師未通過本次現場複核")
+quickPage(.unknown, "")
+quickPage(.expired, "", codes: ["qrtokenexpired"])
+quickPage(.failed, "", codes: ["outsidegpsrange"])
+// Moodle's already-recorded wording on a different quick check-in session is not this scan.
+let otherQuick = quick.replacingOccurrences(of: "4500", with: "4501")
+let otherResult = quickParser.makeAttendanceOutcome(from: Parser.AttendancePageSnapshot(
+    url: otherQuick, body: "出席已標記為 出席", hasAttendanceForm: false, notifications: [], errorCodes: []))
+precondition(otherResult.kind == .unknown, "other quick session matched as already recorded")
+precondition(MoodleAttendanceQRCode.sessionID(from: URL(string: quick)!) == 4500)
+// Uppercase QR payloads normalize to the address WebKit later reports.
+precondition(MoodleAttendanceQRCode.validatedURL(from: "HTTPS://EUNI.NIU.EDU.TW/MOD/attendance/attendance.php?qrpass=a&sessid=1")?.absoluteString
+    == "https://euni.niu.edu.tw/mod/attendance/attendance.php?qrpass=a&sessid=1")
+checks += 3
 print("PASS: \(checks) attendance response and shared link cases; only real forms open automatically")
 '''
 # Exercise the production DOM extractor in WebKit without account/network access.
@@ -110,6 +158,11 @@ fixture += r'''
         ("expired notification outside main", "<div id='user-notifications'><div class='alert alert-danger'>QR Code 已過期</div></div><main id='region-main'>出缺席</main>", .expired),
         ("password notification outside main", "<div id='user-notifications'><div class='alert alert-danger'>密碼錯誤</div></div><main id='region-main'>出缺席</main>", .failed),
         ("already recorded outside main", "<div id='user-notifications'><div class='alert alert-info'>您的出缺席已經設置好了。</div></div><main id='region-main'>出缺席</main>", .alreadyRecorded),
+        ("quick confirm page", "<div id='region-main'><h2>確認 QR code 簽到</h2><p>系統已驗證您掃描的是目前有效的 QR code。請等待 3 秒後確認簽到。</p><form method='post' action='/local/niuattendancequick/qrcheckin.php'><input type='hidden' name='sessionid' value='4500'><button type='submit'>確認簽到</button></form></div>", .requiresAction),
+        ("quick pending page", "<div id='region-main'><h2>簽到已暫存</h2><p>您已通過本次驗證。若被抽中，畫面會自動切換至複核碼。</p></div>", .pending),
+        ("quick recorded notification", "<div id='user-notifications'><div class='alert alert-success'>QR code 驗證通過，已完成簽到。</div></div><div id='region-main'>NIU 快速點名</div>", .recorded),
+        ("quick error help link", "<div id='region-main'><div class='errorbox'>Unknown error</div><a href='https://docs.moodle.org/404/zh_tw/error/local_niuattendancequick/qrtokenexpired'>更多資訊</a></div>", .expired),
+        ("quick errorcode query", "<div id='region-main'><div class='errorbox'>Out of range</div><a href='/help.php?errorcode=outsidegpsrange'>說明</a></div>", .failed),
     ]
     let expectedMessages = [
         "recorded with hidden Moodle chrome": "您在此上課時段的出席已被記錄。",
@@ -135,7 +188,8 @@ fixture += r'''
             precondition(error == nil, "DOM extraction failed")
             let data = (value as! String).data(using: .utf8)!
             let snapshot = try! JSONDecoder().decode(Parser.AttendancePageSnapshot.self, from: data)
-            let response = Parser.AttendancePageSnapshot(url: cases[index].2 == .recorded ? recordedURL : original, body: snapshot.body,
+            let url = cases[index].0.hasPrefix("quick") ? quick : cases[index].2 == .recorded ? recordedURL : original
+            let response = Parser.AttendancePageSnapshot(url: url, body: snapshot.body,
                 hasAttendanceForm: snapshot.hasAttendanceForm, notifications: snapshot.notifications,
                 errorCodes: snapshot.errorCodes)
             let result = parser.makeAttendanceOutcome(from: response)
