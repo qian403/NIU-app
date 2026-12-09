@@ -175,6 +175,8 @@
 		CA4A22050000000000000003 /* Logging in Frameworks */ = {isa = PBXBuildFile; productRef = CA4A22040000000000000003 /* Logging */; };
 		CCFC6B361A9912347758BB9F /* Features/LeaveApplication/LeaveApplicationScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC9B8AB1F968DF451911034C /* Features/LeaveApplication/LeaveApplicationScript.swift */; };
 		D031C001D031C001D031C001 /* LibraryCodeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D031C002D031C002D031C002 /* LibraryCodeService.swift */; };
+		CA7A1001CA7A1001CA7A1001 /* LibraryCatalogService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A1002CA7A1002CA7A1002 /* LibraryCatalogService.swift */; };
+		CA7A2001CA7A2001CA7A2001 /* LibraryCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A2002CA7A2002CA7A2002 /* LibraryCatalogView.swift */; };
 		D031C003D031C003D031C003 /* LibraryCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D031C004D031C004D031C004 /* LibraryCodeView.swift */; };
 		D032C001D032C001D032C001 /* NIU-LiveActivities/CampusNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D032C002D032C002D032C002 /* NIU-LiveActivities/CampusNavigation.swift */; };
 		D2F819E2F9104CB298DA8F5E /* NIUComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27AC3551E7FD4C20863D3461 /* NIUComponents.swift */; };
@@ -420,6 +422,8 @@
 		CA4A2202000000000000000B /* Features/Mail/Native/MailHTMLPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Mail/Native/MailHTMLPolicy.swift; sourceTree = SOURCE_ROOT; };
 		CA4A2202000000000000000C /* Features/Mail/Native/MailHTMLView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Mail/Native/MailHTMLView.swift; sourceTree = SOURCE_ROOT; };
 		D031C002D031C002D031C002 /* LibraryCodeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryCodeService.swift; sourceTree = "<group>"; };
+		CA7A1002CA7A1002CA7A1002 /* LibraryCatalogService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryCatalogService.swift; sourceTree = "<group>"; };
+		CA7A2002CA7A2002CA7A2002 /* LibraryCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryCatalogView.swift; sourceTree = "<group>"; };
 		D031C004D031C004D031C004 /* LibraryCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryCodeView.swift; sourceTree = "<group>"; };
 		D032C002D032C002D032C002 /* NIU-LiveActivities/CampusNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NIU-LiveActivities/CampusNavigation.swift"; sourceTree = SOURCE_ROOT; };
 		D03EC236A7C7A4762DB0F602 /* Features/AcademicCalendar/Models/AcademicCalendarModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/AcademicCalendar/Models/AcademicCalendarModels.swift; sourceTree = "<group>"; };
@@ -1055,6 +1059,8 @@
 			isa = PBXGroup;
 			children = (
 				D031C002D031C002D031C002 /* LibraryCodeService.swift */,
+				CA7A1002CA7A1002CA7A1002 /* LibraryCatalogService.swift */,
+				CA7A2002CA7A2002CA7A2002 /* LibraryCatalogView.swift */,
 				D031C004D031C004D031C004 /* LibraryCodeView.swift */,
 				C0DE1203C0DE1203C0DE1203 /* LibraryEquipmentView.swift */,
 				C0DE1204C0DE1204C0DE1204 /* LibraryEquipmentComponents.swift */,
@@ -1339,6 +1345,8 @@
 				C0DEB002C0DEB002C0DEB002 /* Features/Moodle/Questions/MoodleQuestionsRepository.swift in Sources */,
 				C0DEB001C0DEB001C0DEB001 /* Features/Moodle/Questions/MoodleQuestionActivity.swift in Sources */,
 				D031C001D031C001D031C001 /* LibraryCodeService.swift in Sources */,
+				CA7A1001CA7A1001CA7A1001 /* LibraryCatalogService.swift in Sources */,
+				CA7A2001CA7A2001CA7A2001 /* LibraryCatalogView.swift in Sources */,
 				D031C003D031C003D031C003 /* LibraryCodeView.swift in Sources */,
 				C0DE1103C0DE1103C0DE1103 /* LibraryEquipmentView.swift in Sources */,
 				C0DE1104C0DE1104C0DE1104 /* LibraryEquipmentComponents.swift in Sources */,

@@ -3,7 +3,7 @@ import SwiftUI
 private enum HomeDestination: Hashable {
     case settings, moodle, classSchedule, library, academicCalendar, attendance
     case eventRegistration, gradeHistory, graduationThreshold, mail, enrollmentCertificate, postalQuery, libraryEquipment
-    case tools, leaveApplication, lunchPicker, campusMap, scheduleExchange
+    case tools, leaveApplication, lunchPicker, campusMap, scheduleExchange, libraryCatalog
 
     init(_ destination: CampusDestination) {
         switch destination {
@@ -156,6 +156,7 @@ struct HomeView: View {
         case .scheduleExchange: ScheduleFriendsEntryView()
         case .library: LibraryCodeView()
         case .libraryEquipment: LibraryEquipmentView()
+        case .libraryCatalog: LibraryCatalogView()
         case .academicCalendar: AcademicCalendarView()
         case .attendance:
             MoodleAttendanceScannerView(onReturnHome: {
@@ -662,7 +663,7 @@ struct HomeView: View {
                 FeatureCard(
                     icon: "square.grid.2x2.fill",
                     title: "小工具",
-                    subtitle: "設備租借、包裹、午餐",
+                    subtitle: "館藏查詢、設備租借、包裹",
                     color: .brown,
                     destination: .tools
                 )
@@ -680,6 +681,13 @@ private struct HomeToolsView: View {
                 GridItem(.flexible(), spacing: Theme.Spacing.medium),
                 GridItem(.flexible(), spacing: Theme.Spacing.medium)
             ], spacing: Theme.Spacing.medium) {
+                FeatureCard(
+                    icon: "books.vertical.fill",
+                    title: "館藏查詢",
+                    subtitle: "找書與架上位置",
+                    color: .purple,
+                    destination: .libraryCatalog
+                )
                 FeatureCard(
                     icon: "calendar.badge.clock",
                     title: "設備租借",
