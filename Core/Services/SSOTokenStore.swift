@@ -75,10 +75,11 @@ final class SSOTokenStore {
     }
 
     /// Reads the `exp` claim of a JWT as ISO 8601. Login and renewal share this
-    /// so both store expirations that `expiration` can read back.
+    /// so both store expirations that `expiration` can read back. Encrypted
+    /// tokens (5-part JWE) have no readable claims and return `nil`.
     static func jwtExpiration(_ token: String) -> String? {
-        let parts = token.split(separator: ".")
-        guard parts.count > 1 else { return nil }
+        let parts = token.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3 else { return nil }
         var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+")
                                       .replacingOccurrences(of: "_", with: "/")
         payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)

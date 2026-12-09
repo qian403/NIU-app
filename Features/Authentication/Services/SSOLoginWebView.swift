@@ -75,6 +75,9 @@ struct SSOLoginScreen: View {
             SSOLoginWebView(account: account, password: password, onResult: onResult)
                 .accessibilityHidden(!showsSchoolPage)
                 .allowsHitTesting(showsSchoolPage)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if showsSchoolPage { verificationBanner }
+                }
 
             if !showsSchoolPage {
                 backgroundColor.ignoresSafeArea()
@@ -106,6 +109,25 @@ struct SSOLoginScreen: View {
                 showsSchoolPage = true
             } catch {}
         }
+    }
+
+    // Login keeps filling and submitting on its own; touching the page can interrupt it.
+    private var verificationBanner: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ProgressView()
+            VStack(alignment: .leading, spacing: 4) {
+                Text("等待驗證中…")
+                    .font(.headline)
+                Text("如果出現人機驗證，請協助點選驗證框。\n除非需要人機驗證，否則請勿操作畫面。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding()
+        .background(backgroundColor)
+        .accessibilityElement(children: .combine)
     }
 
     private var backgroundColor: Color {
@@ -724,7 +746,13 @@ public struct SSOLoginWebView: SSOViewRepresentable {
             modernStateCheckInFlight = true
             let script = """
             (function() {
+                // Older portal builds exposed the token here; current builds use an HttpOnly cookie.
                 const token = sessionStorage.getItem('niu_sso_token') || '';
+                // The portal leaves /login only after a successful login, so a cookie left in the
+                // persistent data store from an earlier session is not mistaken for this one.
+                const path = location.pathname.toLowerCase();
+                const loggedIn = location.hostname === 'ccsys1.niu.edu.tw' && path.startsWith('/sso/')
+                    && !path.includes('/sso/login') && !path.includes('change-password');
                 // SweetAlert also uses role=alert for "登入中…" and success.
                 // Only visible error/warning popups can indicate a rejected login.
                 const visible = el => el && el.getClientRects().length > 0
@@ -744,7 +772,8 @@ public struct SSOLoginWebView: SSOViewRepresentable {
                 );
                 const danger = Array.from(document.querySelectorAll('.alert-danger')).find(visible);
                 const alert = rejected ? popup : danger;
-                return JSON.stringify({ token: token, error: alert ? alert.innerText.trim() : '' });
+                return JSON.stringify({ token: token, loggedIn: loggedIn,
+                    error: alert ? alert.innerText.trim() : '' });
             })();
             """
             webView.evaluateJavaScript(script) { [weak self, weak webView] result, _ in
@@ -752,38 +781,68 @@ public struct SSOLoginWebView: SSOViewRepresentable {
                       self.isAttemptActive,
                       generation == self.modernPageGeneration,
                       !self.modernLoginFinished else { return }
-                self.modernStateCheckInFlight = false
-                if let json = result as? String,
-                   let data = json.data(using: .utf8),
-                   let state = try? JSONDecoder().decode(ModernPageState.self, from: data) {
-                    if !state.token.isEmpty, state.token != self.rejectedModernToken {
-                        self.handleModernLoginOutcome(.success(token: state.token), in: webView)
-                        return
-                    }
-                    if !state.error.isEmpty {
-                        let lowercased = state.error.lowercased()
-                        if !state.error.contains("驗證") && !lowercased.contains("turnstile"),
-                           self.automaticSubmissionEnabled || state.error != self.lastReportedModernError {
-                            self.lastReportedModernError = state.error
-                            self.handleModernLoginOutcome(self.modernLoginError(state.error), in: webView)
-                            return
-                        }
-                    }
-                }
-                if let deadline = self.modernLoginDeadline, Date() >= deadline {
-                    self.handleModernLoginOutcome(.generic("登入逾時", "請確認人機驗證已完成，再重新登入"), in: webView)
+                let state = (result as? String)?.data(using: .utf8)
+                    .flatMap { try? JSONDecoder().decode(ModernPageState.self, from: $0) }
+                guard let state, state.token.isEmpty, state.loggedIn else {
+                    self.modernStateCheckInFlight = false
+                    self.handleModernPageState(state, generation: generation, in: webView)
                     return
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak webView] in
+                self.readSessionCookie(in: webView) { [weak self, weak webView] cookieToken in
                     guard let self, let webView,
-                          generation == self.modernPageGeneration else { return }
-                    self.checkModernLoginState(in: webView)
+                          self.isAttemptActive,
+                          generation == self.modernPageGeneration,
+                          !self.modernLoginFinished else { return }
+                    self.modernStateCheckInFlight = false
+                    let resolved = ModernPageState(token: cookieToken ?? "", loggedIn: true, error: state.error)
+                    self.handleModernPageState(resolved, generation: generation, in: webView)
                 }
+            }
+        }
+
+        /// The portal keeps its access token in the HttpOnly `niu_sso_at` cookie; only the
+        /// native cookie store can read it. The API still accepts it as a bearer token.
+        private func readSessionCookie(in webView: WKWebView, completion: @escaping (String?) -> Void) {
+            webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
+                let token = cookies.first {
+                    $0.name == "niu_sso_at"
+                        && $0.domain.lowercased().trimmingCharacters(in: ["."]) == "ccsys1.niu.edu.tw"
+                        && ($0.expiresDate.map { $0 > Date() } ?? true)
+                }?.value
+                completion(token?.nilIfEmpty)
+            }
+        }
+
+        private func handleModernPageState(_ state: ModernPageState?, generation: Int, in webView: WKWebView) {
+            if let state {
+                if !state.token.isEmpty, state.token != rejectedModernToken {
+                    handleModernLoginOutcome(.success(token: state.token), in: webView)
+                    return
+                }
+                if !state.error.isEmpty {
+                    let lowercased = state.error.lowercased()
+                    if !state.error.contains("驗證") && !lowercased.contains("turnstile"),
+                       automaticSubmissionEnabled || state.error != lastReportedModernError {
+                        lastReportedModernError = state.error
+                        handleModernLoginOutcome(modernLoginError(state.error), in: webView)
+                        return
+                    }
+                }
+            }
+            if let deadline = modernLoginDeadline, Date() >= deadline {
+                handleModernLoginOutcome(.generic("登入逾時", "請確認人機驗證已完成，再重新登入"), in: webView)
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak webView] in
+                guard let self, let webView,
+                      generation == self.modernPageGeneration else { return }
+                self.checkModernLoginState(in: webView)
             }
         }
 
         private struct ModernPageState: Decodable {
             let token: String
+            let loggedIn: Bool
             let error: String
         }
 
@@ -843,10 +902,10 @@ public struct SSOLoginWebView: SSOViewRepresentable {
                 defer {
                     if generation == self.modernPageGeneration { self.authorizationTask = nil }
                 }
-                let info = await self.fetchAuthorizationInfo(token: token)
+                let authorization = await self.fetchAuthorizationInfo(token: token)
                 guard !Task.isCancelled, self.isAttemptActive,
                       generation == self.modernPageGeneration else { return }
-                guard let info else {
+                guard let (info, exp) = authorization else {
                     self.trace("登入憑證驗證失敗")
                     if self.parent.onInteractionRequired != nil {
                         self.rejectedModernToken = token
@@ -861,14 +920,16 @@ public struct SSOLoginWebView: SSOViewRepresentable {
                     return
                 }
                 guard self.isAttemptActive, !self.appState.isLoggingOut else { return }
-                SSOTokenStore.shared.save(token: token, exp: SSOTokenStore.jwtExpiration(token), account: self.parent.account)
+                // The portal now issues an encrypted token (JWE), so its expiry comes from the API.
+                let expiration = SSOTokenStore.jwtExpiration(token) ?? SSOTokenRenewer.normalizedExpiration(exp)
+                SSOTokenStore.shared.save(token: token, exp: expiration, account: self.parent.account)
                 self.appState.updateProfileFromSSO(info)
                 self.trace("登入憑證驗證完成")
                 self.parent.onResult(.success(info: info))
             }
         }
 
-        private func fetchAuthorizationInfo(token: String) async -> StudentInfo? {
+        private func fetchAuthorizationInfo(token: String) async -> (StudentInfo, exp: String?)? {
             guard let url = URL(string: "https://ccsys1.niu.edu.tw/SSO/API/Authorization/info") else {
                 return nil
             }
@@ -910,7 +971,7 @@ public struct SSOLoginWebView: SSOViewRepresentable {
                         grade = ""
                     }
                     self.trace("新版登入取得學生資訊")
-                    return StudentInfo(name: name, department: department, grade: grade)
+                    return (StudentInfo(name: name, department: department, grade: grade), d.exp)
                 } catch {
                     self.trace("Authorization/info attempt=\(attempt) 失敗 code=\((error as NSError).code)")
                     try? await Task.sleep(nanoseconds: 600_000_000)
