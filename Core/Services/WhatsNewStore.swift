@@ -17,6 +17,12 @@ struct ReleaseNotes: Identifiable, Equatable {
 
     /// Newest first. Patch releases with nothing worth announcing need no entry.
     static let catalog: [ReleaseNotes] = [
+        ReleaseNotes(version: "1.9.0", items: [
+            Item(icon: "books.vertical.fill", title: "館藏查詢",
+                 detail: "在小工具裡找圖書館的書，直接看在館本數、樓層和索書號，也能篩選實體館藏、出版年與語言。"),
+            Item(icon: "person.badge.key.fill", title: "修正校務登入",
+                 detail: "配合學校 SSO 改版恢復登入；需要人機驗證時會提示你點選驗證框。")
+        ]),
         ReleaseNotes(version: "1.8.0", items: [
             Item(icon: "location.fill", title: "支援新版快速點名",
                  detail: "配合學校新的點名方式，可以掃描新版點名 QR Code，也支援 GPS 定位簽到。")
