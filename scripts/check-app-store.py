@@ -84,3 +84,22 @@ if args.archive:
     assert b'scanner allocated' not in executable
     print(f"PASS: archive {built['CFBundleShortVersionString']} ({built['CFBundleVersion']}), "
           f"iOS {built['MinimumOSVersion']}, SDK {built['DTPlatformVersion']}, embedded extension/manifests, no DEBUG attendance controls")
+
+    # The in-app update prompt compares the binary's version with the store listing, so the
+    # App Store Connect version must equal this archive's. 1.8.1 shipped a 1.8.0 binary and
+    # prompted every user to "update" to the version they already had.
+    import subprocess
+    version = built['CFBundleShortVersionString']
+    try:
+        # curl uses the system trust store; python.org builds may ship without CA certificates.
+        lookup = subprocess.run(['curl', '-sf', '--max-time', '10',
+                                 'https://itunes.apple.com/lookup?bundleId=dev.chienniuapp&country=tw'],
+                                capture_output=True, check=True).stdout
+        live = json.loads(lookup)['results'][0]['version']
+    except Exception as error:
+        print(f'SKIP: App Store version lookup failed ({error})')
+    else:
+        as_tuple = lambda text: tuple(int(part) for part in text.split('.'))
+        assert as_tuple(version) > as_tuple(live), f'archive {version} must be newer than App Store {live}'
+        print(f'PASS: archive {version} is newer than App Store {live}; '
+              f'create App Store Connect version {version} exactly')
