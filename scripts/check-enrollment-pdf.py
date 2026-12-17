@@ -13,6 +13,10 @@ import CoreGraphics
     static func acadeLoginURL(guid: String) -> URL? { nil }
     static func isSessionExpiredURL(_ url: URL) -> Bool { false }
 }
+@MainActor final class SSOSessionService {
+    static let shared = SSOSessionService()
+    func requestRefresh(force: Bool) async -> Bool { fatalError("Live SSO must not be used") }
+}
 @main struct Checks {
     static func expect(_ expected: EnrollmentError, _ action: () throws -> Void) {
         do { try action(); fatalError("Expected rejection: \(expected)") }
