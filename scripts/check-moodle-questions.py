@@ -400,6 +400,8 @@ STARTUP = r'''
     var externalOpenURL: URL?
     var errorMessage: String?
     var attendanceOutcome: String?
+    var quickConfirm: String?
+    var isConfirmingQuickCheckIn = false
     var questionNeedsWebInteraction = false
     enum QuestionLoginStep { case direct, autologin, schoolSSO, formLogin, accountRefresh, refreshedSSO, manual }
     var questionLoginStep: QuestionLoginStep = .direct
@@ -409,6 +411,7 @@ STARTUP = r'''
     var loadGeneration = 0
     var attendanceNavigationGeneration = 0
     var attendanceCaptchaTask: Task<Void, Never>?
+    var attendanceWatchTask: Task<Void, Never>?
     var attendanceLoginPageGeneration: Int?
     var attendanceUsesManualLogin = false
     var assignmentResolveAttempts = 0

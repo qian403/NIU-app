@@ -446,9 +446,20 @@ private struct MoodleAttendanceSubmissionView: View {
     }
 
     private var shouldShowWebResponse: Bool {
-        guard webManager.errorMessage == nil else { return false }
-        guard let outcome else { return false }
-        return showsWebResponse || outcome.opensWebResponseAutomatically
+        guard webManager.errorMessage == nil, outcome != nil else { return false }
+        return showsWebResponse || opensWebAutomatically
+    }
+
+    /// Quick check-in steps the app shows itself while the school page stays
+    /// loaded underneath: the 確認簽到 page and the 簽到已暫存 waiting page.
+    private var isNativeQuickStep: Bool {
+        guard webManager.errorMessage == nil, let outcome else { return false }
+        return outcome.kind == .pending
+            || (outcome.kind == .requiresAction && webManager.quickConfirm != nil)
+    }
+
+    private var opensWebAutomatically: Bool {
+        outcome?.opensWebResponseAutomatically == true && !isNativeQuickStep
     }
 
     private var hasConfirmedAttendance: Bool {
@@ -503,7 +514,7 @@ private struct MoodleAttendanceSubmissionView: View {
                 .accessibilityLabel("回到主頁")
             }
 
-            if showsWebResponse, outcome?.opensWebResponseAutomatically != true {
+            if showsWebResponse, !opensWebAutomatically {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("摘要") {
                         showsWebResponse = false
@@ -551,13 +562,19 @@ private struct MoodleAttendanceSubmissionView: View {
             }
 
             lastResolvedOutcome = newValue
-            if newValue.opensWebResponseAutomatically {
-                showsWebResponse = true
-            } else {
-                showsWebResponse = false
+            showsWebResponse = false
+            if !newValue.opensWebResponseAutomatically {
                 UINotificationFeedbackGenerator().notificationOccurred(
                     newValue.kind == .recorded || newValue.kind == .alreadyRecorded ? .success : .error
                 )
+            }
+        }
+        .onChange(of: isNativeQuickStep) { wasNative, isNative in
+            // Leave a page the student opened alone until the step changes.
+            showsWebResponse = false
+            if wasNative, !isNative, outcome?.kind == .requiresAction {
+                // Picked for the on-site check: the code is on the page now.
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
             }
         }
     }
@@ -665,11 +682,108 @@ private struct MoodleAttendanceSubmissionView: View {
                     message: outcome.message,
                     showsVerification: false
                 )
-            case .requiresAction, .pending:
-                EmptyView()
+            case .pending:
+                quickStep(
+                    icon: "hourglass",
+                    title: "簽到已暫存",
+                    message: "請留在教室並保持這個畫面開啟。老師完成點名後會顯示結果；被抽中現場複核時會自動顯示複核碼。"
+                ) {
+                    ProgressView()
+                        .controlSize(.large)
+                        .accessibilityLabel("等待老師完成點名")
+                }
+            case .requiresAction:
+                if isNativeQuickStep {
+                    quickConfirmStep
+                }
             }
         } else {
             loadingContent
+        }
+    }
+
+    private var quickConfirmStep: some View {
+        let isReady = webManager.quickConfirm?.isReady == true
+        let isConfirming = webManager.isConfirmingQuickCheckIn
+        return quickStep(
+            icon: "qrcode",
+            title: "確認 QR Code 簽到",
+            message: isReady ? "現在可以確認簽到。" : "學校要求掃描後稍候幾秒才能確認。"
+        ) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                webManager.confirmQuickCheckIn()
+            } label: {
+                HStack(spacing: Theme.Spacing.small) {
+                    if isConfirming {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Image(systemName: "checkmark.circle")
+                    }
+                    Text(quickConfirmTitle(isReady: isReady, isConfirming: isConfirming))
+                        .monospacedDigit()
+                        .contentTransition(.numericText(countsDown: true))
+                }
+                .font(.headline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!isReady || isConfirming)
+            .animation(.snappy, value: webManager.quickConfirm)
+        }
+    }
+
+    private func quickConfirmTitle(isReady: Bool, isConfirming: Bool) -> String {
+        if isConfirming { return "正在送出…" }
+        if isReady { return "確認簽到" }
+        if let seconds = webManager.quickConfirm?.secondsLeft { return "請等待 \(seconds) 秒" }
+        return "請稍候"
+    }
+
+    private func quickStep<Action: View>(
+        icon: String,
+        title: String,
+        message: String,
+        @ViewBuilder action: () -> Action
+    ) -> some View {
+        ScrollView {
+            VStack(spacing: Theme.Spacing.large) {
+                Image(systemName: icon)
+                    .font(.largeTitle.weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(Theme.Spacing.large)
+                    .background(Color.accentColor.opacity(0.12), in: Circle())
+                    .adaptiveGlass(in: Circle())
+                    .padding(.top, Theme.Spacing.xlarge)
+
+                VStack(spacing: Theme.Spacing.small) {
+                    Text(title)
+                        .font(.title.weight(.bold))
+                        .foregroundStyle(Color(.label))
+                    Text(message)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color(.secondaryLabel))
+                        .multilineTextAlignment(.center)
+                }
+
+                VStack(spacing: Theme.Spacing.small) {
+                    action()
+
+                    Button {
+                        showsWebResponse = true
+                    } label: {
+                        Label("查看 M 園區頁面", systemImage: "safari")
+                            .font(.headline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.large)
+            .padding(.bottom, Theme.Spacing.xlarge)
         }
     }
 

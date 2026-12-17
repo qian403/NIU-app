@@ -33,6 +33,13 @@ struct MoodleAttendanceWebOutcome: Equatable {
     }
 }
 
+/// The quick check-in confirm page's 確認簽到: whether the school has enabled
+/// it yet, and the countdown the page shows until then.
+struct MoodleQuickConfirm: Equatable {
+    let isReady: Bool
+    let secondsLeft: Int?
+}
+
 /// Moodle page viewer.
 ///
 /// Uses a persistent WKWebView that first navigates through the SSO EUNI
@@ -146,6 +153,8 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
     @Published var externalOpenURL: URL?
     @Published var errorMessage: String?
     @Published private(set) var attendanceOutcome: MoodleAttendanceWebOutcome?
+    @Published private(set) var quickConfirm: MoodleQuickConfirm?
+    @Published private(set) var isConfirmingQuickCheckIn = false
     @Published private(set) var questionNeedsWebInteraction = false
 
     private var storedWebView: WKWebView?
@@ -183,6 +192,7 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
     private var attendanceNavigationGeneration = 0
     private var attendanceLoginAttempts = 0
     private var attendanceCaptchaTask: Task<Void, Never>?
+    private var attendanceWatchTask: Task<Void, Never>?
     private var attendanceLoginPageGeneration: Int?
     private var attendanceUsesManualLogin = false
     private let maxAttendanceLoginAttempts = 3
@@ -213,6 +223,8 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
         storedWebView?.uiDelegate = isQuestionActivityTarget ? questionUIDelegate : self
         self.errorMessage = nil
         self.attendanceOutcome = nil
+        self.quickConfirm = nil
+        self.isConfirmingQuickCheckIn = false
         self.assignmentResolveAttempts = 0
         self.attendanceLoginAttempts = 0
 
@@ -240,6 +252,9 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
         attendanceNavigationGeneration &+= 1
         attendanceCaptchaTask?.cancel()
         attendanceCaptchaTask = nil
+        attendanceWatchTask?.cancel()
+        attendanceWatchTask = nil
+        isConfirmingQuickCheckIn = false
         attendanceLoginPageGeneration = nil
         attendanceUsesManualLogin = false
         questionUIDelegate.cancel()
@@ -1182,9 +1197,71 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
         let hasAttendanceForm: Bool
         let notifications: [AttendancePageNotification]
         let errorCodes: [String]
+        /// The quick check-in page's own 確認簽到 button, when it has one.
+        var confirm: QuickConfirmButton? = nil
+    }
+
+    private struct QuickConfirmButton: Decodable {
+        let disabled: Bool
     }
 
     private func inspectAttendancePage(_ webView: WKWebView) {
+        Task { @MainActor [weak self, weak webView] in
+            guard let self, let webView else { return }
+            await self.readAttendancePage(webView, poll: false)
+        }
+    }
+
+    /// Presses the quick check-in page's 確認簽到 once the school enables it.
+    /// Only run when the student taps the app's own 確認簽到 button.
+    private static let quickConfirmScript = """
+    (function() {
+        if (location.pathname.indexOf('/local/niuattendancequick/') !== 0) { return 'waiting'; }
+        var button = Array.prototype.find.call(document.querySelectorAll('button, input[type="submit"]'), function(element) {
+            return (element.innerText || element.value || '').trim() === '確認簽到';
+        });
+        if (!button || button.disabled) { return 'waiting'; }
+        button.click();
+        return 'clicked';
+    })();
+    """
+
+    func confirmQuickCheckIn() {
+        guard let webView = storedWebView, !isConfirmingQuickCheckIn,
+              quickConfirm?.isReady == true else { return }
+        isConfirmingQuickCheckIn = true
+        let generation = attendanceNavigationGeneration
+        Task { @MainActor [weak self, weak webView] in
+            let result = try? await webView?.evaluateJavaScript(Self.quickConfirmScript) as? String
+            guard let self, result != "clicked",
+                  generation == self.attendanceNavigationGeneration else { return }
+            self.isConfirmingQuickCheckIn = false
+        }
+    }
+
+    /// The quick check-in confirm countdown, waiting page and verification
+    /// code all update in place without a navigation, so watch the page while
+    /// one of those steps is showing.
+    private func watchQuickCheckIn(_ webView: WKWebView) {
+        guard attendanceWatchTask == nil, isAttendanceQRTarget,
+              let kind = attendanceOutcome?.kind, kind == .requiresAction || kind == .pending,
+              let url = webView.url, MoodleAttendanceQRCode.isQuickCheckIn(url) else { return }
+        let generation = loadGeneration
+        attendanceWatchTask = Task { @MainActor [weak self, weak webView] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self, let webView, self.hasStarted, generation == self.loadGeneration,
+                      self.attendanceOutcome?.isTerminal != true else { break }
+                guard !webView.isLoading, let url = webView.url,
+                      MoodleAttendanceQRCode.isQuickCheckIn(url) else { continue }
+                await self.readAttendancePage(webView, poll: true)
+            }
+            guard let self, generation == self.loadGeneration else { return }
+            self.attendanceWatchTask = nil
+        }
+    }
+
+    private func readAttendancePage(_ webView: WKWebView, poll: Bool) async {
         let generation = attendanceNavigationGeneration
         let script = """
         (function() {
@@ -1263,37 +1340,54 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
                     && !!form.querySelector('input[name="status"], select[name="status"], input[name="studentpassword"]')
                     && !!form.querySelector('button[type="submit"], input[type="submit"]');
             });
+            var confirmButton = window.location.pathname.indexOf('/local/niuattendancequick/') === 0
+                ? Array.prototype.find.call(document.querySelectorAll('button, input[type="submit"]'), function(element) {
+                    return (element.innerText || element.value || '').trim() === '確認簽到';
+                })
+                : null;
             return JSON.stringify({
                 url: window.location.href,
                 body: ((main && main.innerText) || '').slice(0, 12000),
                 hasAttendanceForm: hasAttendanceForm,
                 notifications: notifications,
-                errorCodes: errorCodes
+                errorCodes: errorCodes,
+                confirm: confirmButton ? { disabled: !!confirmButton.disabled } : null
             });
         })();
         """
 
-        Task { @MainActor [weak self, weak webView] in
-            guard let self, let webView else { return }
-            let raw = try? await webView.evaluateJavaScript(script) as? String
-            guard generation == self.attendanceNavigationGeneration,
-                  self.attendanceOutcome?.isTerminal != true else { return }
-            guard let raw,
-                  let data = raw.data(using: .utf8),
-                  let snapshot = try? JSONDecoder().decode(AttendancePageSnapshot.self, from: data)
-            else {
-                self.attendanceOutcome = MoodleAttendanceWebOutcome(
-                    kind: .unknown,
-                    message: "無法判讀 M 園區回應，請開啟原始頁面確認。",
-                    courseModuleID: nil
-                )
-                return
-            }
-
-            let outcome = self.makeAttendanceOutcome(from: snapshot)
-            print("[MoodleAttendance] result=\(outcome.kind) path=\(URL(string: snapshot.url)?.path ?? "")")
-            self.attendanceOutcome = outcome
+        let raw = try? await webView.evaluateJavaScript(script) as? String
+        guard generation == attendanceNavigationGeneration,
+              attendanceOutcome?.isTerminal != true else { return }
+        guard let raw,
+              let data = raw.data(using: .utf8),
+              let snapshot = try? JSONDecoder().decode(AttendancePageSnapshot.self, from: data)
+        else {
+            // A page caught mid-update is not a result; the next tick retries.
+            if poll { return }
+            attendanceOutcome = MoodleAttendanceWebOutcome(
+                kind: .unknown,
+                message: "無法判讀 M 園區回應，請開啟原始頁面確認。",
+                courseModuleID: nil
+            )
+            return
         }
+
+        let outcome = makeAttendanceOutcome(from: snapshot)
+        if poll && outcome.kind == .unknown { return }
+        let confirm = snapshot.confirm.map {
+            MoodleQuickConfirm(isReady: !$0.disabled, secondsLeft: Self.quickConfirmWait(snapshot.body))
+        }
+        if !poll || outcome.kind != attendanceOutcome?.kind || confirm == nil {
+            isConfirmingQuickCheckIn = false
+        }
+        // Publish the confirm state first so observers of the outcome see both.
+        if quickConfirm != confirm { quickConfirm = confirm }
+        if !poll || outcome != attendanceOutcome {
+            print("[MoodleAttendance] result=\(outcome.kind) path=\(URL(string: snapshot.url)?.path ?? "")")
+            attendanceOutcome = outcome
+        }
+        watchQuickCheckIn(webView)
     }
 
     private func makeAttendanceOutcome(from snapshot: AttendancePageSnapshot) -> MoodleAttendanceWebOutcome {
@@ -1452,6 +1546,11 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
         case .requiresAction: return "請在 M 園區頁面完成簽到步驟。"
         case .unknown: return "M 園區沒有回傳可確認的點名結果。"
         }
+    }
+
+    /// Seconds left in the quick check-in page's 請等待 N 秒 countdown.
+    static func quickConfirmWait(_ body: String) -> Int? {
+        body.firstMatch(of: #/請等待\s*(\d+)\s*秒/#).flatMap { Int($0.1) }
     }
 
     private func matchedPattern(in text: String, patterns: [String]) -> String? {

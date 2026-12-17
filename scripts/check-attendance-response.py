@@ -125,6 +125,11 @@ precondition(MoodleAttendanceQRCode.sessionID(from: URL(string: quick)!) == 4500
 precondition(MoodleAttendanceQRCode.validatedURL(from: "HTTPS://EUNI.NIU.EDU.TW/MOD/attendance/attendance.php?qrpass=a&sessid=1")?.absoluteString
     == "https://euni.niu.edu.tw/mod/attendance/attendance.php?qrpass=a&sessid=1")
 checks += 3
+// The confirm page's 請等待 N 秒 countdown, as the school's JavaScript rewrites it.
+precondition(Parser.quickConfirmWait("系統已驗證您掃描的是目前有效的 QR code。請等待 3 秒後確認簽到。") == 3)
+precondition(Parser.quickConfirmWait("請等待\n12 秒") == 12)
+precondition(Parser.quickConfirmWait("現在可以確認簽到") == nil)
+checks += 3
 print("PASS: \(checks) attendance response and shared link cases; only real forms open automatically")
 '''
 # Exercise the production DOM extractor in WebKit without account/network access.
@@ -159,6 +164,7 @@ fixture += r'''
         ("password notification outside main", "<div id='user-notifications'><div class='alert alert-danger'>密碼錯誤</div></div><main id='region-main'>出缺席</main>", .failed),
         ("already recorded outside main", "<div id='user-notifications'><div class='alert alert-info'>您的出缺席已經設置好了。</div></div><main id='region-main'>出缺席</main>", .alreadyRecorded),
         ("quick confirm page", "<div id='region-main'><h2>確認 QR code 簽到</h2><p>系統已驗證您掃描的是目前有效的 QR code。請等待 3 秒後確認簽到。</p><form method='post' action='/local/niuattendancequick/qrcheckin.php'><input type='hidden' name='sessionid' value='4500'><button type='submit'>確認簽到</button></form></div>", .requiresAction),
+        ("quick confirm countdown", "<div id='region-main'><h2>確認 QR code 簽到</h2><p>請等待 3 秒後確認簽到。</p><form method='post'><button type='submit' disabled>確認簽到</button></form></div>", .requiresAction),
         ("quick pending page", "<div id='region-main'><h2>簽到已暫存</h2><p>您已通過本次驗證。若被抽中，畫面會自動切換至複核碼。</p></div>", .pending),
         ("quick recorded notification", "<div id='user-notifications'><div class='alert alert-success'>QR code 驗證通過，已完成簽到。</div></div><div id='region-main'>NIU 快速點名</div>", .recorded),
         ("quick error help link", "<div id='region-main'><div class='errorbox'>Unknown error</div><a href='https://docs.moodle.org/404/zh_tw/error/local_niuattendancequick/qrtokenexpired'>更多資訊</a></div>", .expired),
@@ -175,13 +181,16 @@ fixture += r'''
         "hidden br stays joined": "您在此上課時段的出席已被記錄。",
         "already recorded outside main": "您的出缺席已經設置好了。",
     ]
+    /// Expected 確認簽到 state per fixture: nil when the page has no such button.
+    let expectedConfirm: [String: Bool] = ["quick confirm page": false, "quick confirm countdown": true]
     let recordedURL = "https://euni.niu.edu.tw/mod/attendance/view.php?id=8"
     func next() {
         guard index < cases.count else {
             print("PASS: \(cases.count) WebKit HTML fixtures using production extraction and parser")
             exit(0)
         }
-        webView.loadHTMLString(cases[index].1, baseURL: URL(string: original))
+        // Quick check-in pages load at the plugin's path; the confirm button is only read there.
+        webView.loadHTMLString(cases[index].1, baseURL: URL(string: cases[index].0.hasPrefix("quick") ? quick : original))
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.evaluateJavaScript(extractionScript) { [self] value, error in
@@ -192,8 +201,13 @@ fixture += r'''
             let response = Parser.AttendancePageSnapshot(url: url, body: snapshot.body,
                 hasAttendanceForm: snapshot.hasAttendanceForm, notifications: snapshot.notifications,
                 errorCodes: snapshot.errorCodes)
-            let result = parser.makeAttendanceOutcome(from: response)
+            let result = (cases[index].0.hasPrefix("quick") ? quickParser : parser).makeAttendanceOutcome(from: response)
             precondition(result.kind == cases[index].2, "DOM fixture failed: \(cases[index].0)")
+            precondition(snapshot.confirm?.disabled == expectedConfirm[cases[index].0],
+                "confirm button misread in \(cases[index].0)")
+            if cases[index].0 == "quick confirm countdown" {
+                precondition(Parser.quickConfirmWait(snapshot.body) == 3)
+            }
             if let expected = expectedMessages[cases[index].0] {
                 precondition(result.message == expected,
                     "hidden or duplicated page text leaked in \(cases[index].0): \(result.message)")
