@@ -27,6 +27,7 @@ nonisolated final class PostalService: PostalServing {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 25
         configuration.timeoutIntervalForResource = 40
+        configuration.useDeviceUserAgent()
         session = URLSession(configuration: configuration, delegate: PostalRedirectPolicy(), delegateQueue: nil)
     }
 

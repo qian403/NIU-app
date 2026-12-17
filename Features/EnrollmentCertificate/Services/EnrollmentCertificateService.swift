@@ -55,6 +55,7 @@ final class EnrollmentRegistrationService: NSObject, WKNavigationDelegate {
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .default()
             self.webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 360, height: 640), configuration: config)
+            self.webView.customUserAgent = DeviceUserAgent.safari
         }
         super.init()
         self.webView.navigationDelegate = self
@@ -354,6 +355,7 @@ nonisolated final class EnrollmentPDFService: NSObject, URLSessionTaskDelegate, 
         for cookie in cookies where Self.isCertificateCookieDomain(cookie.domain) {
             config.httpCookieStorage?.setCookie(cookie)
         }
+        config.useDeviceUserAgent()
         let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)

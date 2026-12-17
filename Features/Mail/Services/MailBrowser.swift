@@ -67,6 +67,7 @@ final class CampusMailBrowser: NSObject, ObservableObject {
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.customUserAgent = DeviceUserAgent.safari
         super.init()
         configure(webView)
         let handler = PrintHandler(owner: self)
@@ -425,6 +426,7 @@ extension CampusMailBrowser: WKUIDelegate {
             return nil
         }
         let child = WKWebView(frame: .zero, configuration: configuration)
+        child.customUserAgent = DeviceUserAgent.safari
         configure(child)
         popups.append(child)
         popup = child

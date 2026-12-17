@@ -32,6 +32,7 @@ final class AppUpdateChecker: ObservableObject {
         configuration.waitsForConnectivity = false
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
+        configuration.useDeviceUserAgent()
         self.init(
             session: URLSession(configuration: configuration),
             defaults: .standard,

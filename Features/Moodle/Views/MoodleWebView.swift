@@ -167,6 +167,7 @@ final class MoodleWebManager: NSObject, ObservableObject, WKNavigationDelegate {
         config.userContentController = contentController
 
         let webView = WKWebView(frame: .zero, configuration: config)
+        webView.customUserAgent = DeviceUserAgent.safari
         webView.navigationDelegate = self
         webView.uiDelegate = isQuestionActivityTarget ? questionUIDelegate : self
         webView.allowsBackForwardNavigationGestures = true
@@ -1927,6 +1928,7 @@ private struct TokenFileWebView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         let webView = WKWebView(frame: .zero, configuration: config)
+        webView.customUserAgent = DeviceUserAgent.safari
         webView.allowsBackForwardNavigationGestures = true
         if let url = rewrittenURL() {
             webView.load(URLRequest(url: url))

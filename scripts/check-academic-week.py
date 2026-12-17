@@ -68,6 +68,7 @@ with tempfile.TemporaryDirectory(prefix="niu-academic-week-") as folder:
     subprocess.run([
         "xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(temp / "module-cache"),
         str(ROOT / "NIU-LiveActivities/AcademicCalendarStore.swift"),
+        str(ROOT / "NIU-LiveActivities/DeviceUserAgent.swift"),
         str(ROOT / "NIU-LiveActivities/AcademicWeekResolver.swift"),
         str(main), "-o", str(binary),
     ], check=True)

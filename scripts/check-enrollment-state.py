@@ -145,7 +145,7 @@ with tempfile.TemporaryDirectory(prefix='niu-enrollment-state-') as directory:
     stage = service.split('@MainActor\nfinal class EnrollmentRegistrationService', 1)[0]
     checks.write_text(stage + stubs)
     binary = folder / 'checks'
-    subprocess.run(['xcrun', 'swiftc', '-D', 'DEBUG', '-swift-version', '5', '-module-cache-path', str(folder / 'ModuleCache'), '-parse-as-library', str(models), str(viewmodel), str(root / 'Core/Services/SSOGUIDBridge.swift'), str(root / 'Core/Services/SchoolServerTrust.swift'), str(checks), '-o', str(binary)], check=True)
+    subprocess.run(['xcrun', 'swiftc', '-D', 'DEBUG', '-swift-version', '5', '-module-cache-path', str(folder / 'ModuleCache'), '-parse-as-library', str(models), str(viewmodel), str(root / 'Core/Services/SSOGUIDBridge.swift'), str(root / 'Core/Services/SchoolServerTrust.swift'), str(root / 'NIU-LiveActivities/DeviceUserAgent.swift'), str(checks), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True, timeout=20)
 
 # Run the actual registration state machine and GUID HTTP handling with fake WebKit
@@ -200,6 +200,7 @@ final class WKWebViewConfiguration { var websiteDataStore = WKWebsiteDataStore.d
 @MainActor final class WKWebView {
     var navigationDelegate: (any WKNavigationDelegate)?
     var url: URL?
+    var customUserAgent: String?
     var requests: [URLRequest] = []
     init(frame: CGRect, configuration: WKWebViewConfiguration) {}
     func load(_ request: URLRequest) { requests.append(request); url = request.url }
@@ -432,6 +433,6 @@ with tempfile.TemporaryDirectory(prefix='niu-enrollment-bridge-') as directory:
     checks.write_text(registration + bridge + bridge_fixture)
     binary = folder / 'checks'
     subprocess.run(['xcrun', 'swiftc', '-D', 'DEBUG', '-swift-version', '5', '-module-cache-path',
-                    str(folder / 'ModuleCache'), '-parse-as-library', str(models), str(root / 'Core/Services/SchoolServerTrust.swift'), str(checks),
+                    str(folder / 'ModuleCache'), '-parse-as-library', str(models), str(root / 'Core/Services/SchoolServerTrust.swift'), str(root / 'NIU-LiveActivities/DeviceUserAgent.swift'), str(checks),
                     '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True, timeout=10)

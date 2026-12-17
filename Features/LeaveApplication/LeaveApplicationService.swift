@@ -33,6 +33,7 @@ final class LeaveApplicationService: NSObject, WKNavigationDelegate, WKUIDelegat
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: configuration)
+        webView.customUserAgent = DeviceUserAgent.safari
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self

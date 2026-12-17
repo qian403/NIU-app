@@ -77,6 +77,7 @@ final class LiveActivityRemoteClient {
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.waitsForConnectivity = false
+        config.useDeviceUserAgent()
         session = URLSession(configuration: config)
         records = (try? JSONDecoder().decode([Credential].self, from: readKeychain())) ?? []
         // Credentials are bound to one activity, never a school username.

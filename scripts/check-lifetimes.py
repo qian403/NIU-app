@@ -224,6 +224,7 @@ with tempfile.TemporaryDirectory(prefix="niu-lifetime-") as directory:
         str(feature / "Stores/EventFavoritesStore.swift"),
         str(feature / "Services/EventRegistrationClient.swift"),
         str(root / "Core/Services/SchoolServerTrust.swift"),
+        str(root / "NIU-LiveActivities/DeviceUserAgent.swift"),
         str(feature / "ViewModels/EventRegistrationViewModel.swift"),
         str(feature / "ViewModels/EventRegistration_Tab1_ViewModel.swift"),
         str(feature / "ViewModels/EventRegistration_Tab2_ViewModel.swift"),

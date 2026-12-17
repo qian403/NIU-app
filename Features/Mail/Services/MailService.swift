@@ -36,6 +36,7 @@ nonisolated final class CampusMailService: CampusMailServing {
         ]) {
             cookies?.setCookie(cookie)
         }
+        configuration.useDeviceUserAgent()
         session = URLSession(configuration: configuration, delegate: CampusMailRedirectPolicy(), delegateQueue: nil)
     }
 

@@ -60,6 +60,7 @@ with tempfile.TemporaryDirectory(prefix='niu-calendar-notifications-') as direct
     source.write_text(fixture + '\n' + helper)
     binary = directory / 'checks'
     files = ['NIU-LiveActivities/AcademicCalendarStore.swift',
+             'NIU-LiveActivities/DeviceUserAgent.swift',
              'Features/AcademicCalendar/Models/AcademicCalendarModels.swift',
              'Features/EventRegistration/Reminders/EventReminderScheduler.swift']
     subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-swift-version', '5',

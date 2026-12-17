@@ -64,7 +64,7 @@ final class MoodleSessionManager: ObservableObject {
 
         let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 500, height: 500),
                            configuration: config)
-        wv.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+        wv.customUserAgent = DeviceUserAgent.safari
 
         let coord = SSOIDCoordinator { [weak self] euniPath in
             guard let self, generation == self.loadGeneration else { return }

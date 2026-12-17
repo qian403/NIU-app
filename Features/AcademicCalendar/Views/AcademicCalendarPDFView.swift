@@ -137,10 +137,7 @@ struct AcademicCalendarPDFView: View {
 
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue(
-            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
-            forHTTPHeaderField: "User-Agent"
-        )
+        request.setDeviceUserAgent()
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
 
         do {
@@ -426,6 +423,7 @@ private struct AcademicCalendarPDFWebView: UIViewRepresentable {
         config.defaultWebpagePreferences.allowsContentJavaScript = true
 
         let webView = WKWebView(frame: .zero, configuration: config)
+        webView.customUserAgent = DeviceUserAgent.safari
         webView.allowsBackForwardNavigationGestures = true
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.navigationDelegate = context.coordinator
@@ -437,10 +435,7 @@ private struct AcademicCalendarPDFWebView: UIViewRepresentable {
         if uiView.url?.absoluteString != url.absoluteString {
             var request = URLRequest(url: url)
             request.setValue("https://academic.niu.edu.tw/", forHTTPHeaderField: "Referer")
-            request.setValue(
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
-                forHTTPHeaderField: "User-Agent"
-            )
+            request.setDeviceUserAgent()
             request.setValue("application/pdf,text/html;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
             request.cachePolicy = .reloadIgnoringLocalCacheData
             uiView.load(request)

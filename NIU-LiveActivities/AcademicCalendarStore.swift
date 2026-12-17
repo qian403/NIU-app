@@ -236,6 +236,7 @@ actor AcademicCalendarStore {
     nonisolated private static func fetchURL(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setDeviceUserAgent()
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200, data.count <= 2_000_000 else {
             throw CampusCalendarError.network

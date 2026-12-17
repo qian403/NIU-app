@@ -43,6 +43,7 @@ struct MailHTMLView: UIViewRepresentable {
         configuration.dataDetectorTypes = []
         configuration.setURLSchemeHandler(context.coordinator.cid, forURLScheme: MailHTMLPolicy.scheme)
         let view = WKWebView(frame: .zero, configuration: configuration)
+        view.customUserAgent = DeviceUserAgent.safari
         view.scrollView.isScrollEnabled = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.scrollView.bounces = false

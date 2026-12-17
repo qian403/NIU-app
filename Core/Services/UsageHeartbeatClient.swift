@@ -75,6 +75,7 @@ actor UsageHeartbeatClient {
         configuration.waitsForConnectivity = false
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
+        configuration.useDeviceUserAgent()
         session = URLSession(configuration: configuration)
         defaults = .standard
         idStore = KeychainUsageInstallationIDStore()

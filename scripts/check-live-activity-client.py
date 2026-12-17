@@ -269,5 +269,6 @@ with tempfile.TemporaryDirectory(prefix='niu-remote-client-') as directory:
     binary = path / 'checks'
     subprocess.run(['xcrun','swiftc','-parse-as-library','-target','arm64-apple-macos26.0',
                     '-module-cache-path',str(Path(tempfile.gettempdir())/'niu-widget-module-cache'),
-                    str(root/'NIU-LiveActivities/ClassScheduleModels.swift'),str(code),'-o',str(binary)],check=True)
+                    str(root/'NIU-LiveActivities/ClassScheduleModels.swift'),
+                    str(root/'NIU-LiveActivities/DeviceUserAgent.swift'),str(code),'-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)

@@ -111,6 +111,7 @@ actor LibraryCatalogService {
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 30
+        configuration.useDeviceUserAgent()
         session = URLSession(configuration: configuration)
     }
 

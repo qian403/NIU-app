@@ -180,6 +180,7 @@ with tempfile.TemporaryDirectory(prefix="niu-learning-hours-check-") as director
         "-parse-as-library",
         str(root / "Features/GraduationThreshold/Models/LearningHoursModels.swift"),
         str(root / "Features/GraduationThreshold/Services/LearningHoursClient.swift"),
+        str(root / "NIU-LiveActivities/DeviceUserAgent.swift"),
         str(root / "Features/GraduationThreshold/ViewModels/LearningHoursViewModel.swift"),
         str(checks), "-o", str(binary),
     ], check=True)

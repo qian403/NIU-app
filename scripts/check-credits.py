@@ -157,6 +157,7 @@ with tempfile.TemporaryDirectory(prefix="niu-credits-check-") as temp:
         "xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
         "-module-cache-path", str(folder / "modules"),
         str(ROOT / "Features/Home/Services/CreditsStore.swift"),
+        str(ROOT / "NIU-LiveActivities/DeviceUserAgent.swift"),
         str(ROOT / "Features/Home/ViewModels/CreditsViewModel.swift"),
         str(harness), "-o", str(executable),
     ], check=True)

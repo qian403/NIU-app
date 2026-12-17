@@ -69,7 +69,9 @@ struct MoodleFileViewer: View {
         guard localFileURL == nil else { return }
         errorMessage = nil
         do {
-            let (tempURL, response) = try await URLSession.shared.download(from: fileURL)
+            var request = URLRequest(url: fileURL)
+            request.setDeviceUserAgent()
+            let (tempURL, response) = try await URLSession.shared.download(for: request)
             defer { try? FileManager.default.removeItem(at: tempURL) }
             try Task.checkCancellation()
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {

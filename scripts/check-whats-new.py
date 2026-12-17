@@ -124,6 +124,7 @@ with tempfile.TemporaryDirectory(prefix="niu-whats-new-") as directory:
     subprocess.run([
         "xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(directory / "ModuleCache"),
         str(ROOT / "Core/Services/AppUpdateChecker.swift"), str(ROOT / "Core/Services/WhatsNewStore.swift"),
+        str(ROOT / "NIU-LiveActivities/DeviceUserAgent.swift"),
         str(fixture), "-o", str(binary),
     ], check=True)
     subprocess.run([str(binary)], check=True, timeout=20)

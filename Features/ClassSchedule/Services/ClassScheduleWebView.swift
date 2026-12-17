@@ -30,11 +30,7 @@ struct ClassScheduleWebView: UIViewRepresentable {
         let wv = WKWebView(frame: .zero, configuration: config)
         wv.navigationDelegate = context.coordinator
         wv.uiDelegate = context.coordinator
-        // Desktop user-agent so the academic portal renders correctly
-        wv.customUserAgent =
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
-            "AppleWebKit/605.1.15 (KHTML, like Gecko) " +
-            "Version/17.0 Safari/605.1.15"
+        wv.customUserAgent = DeviceUserAgent.safari
 
         context.coordinator.webView = wv
 

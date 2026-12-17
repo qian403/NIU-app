@@ -41,6 +41,7 @@ final class LibraryEquipmentService: NSObject, LibraryEquipmentServing, WKNaviga
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let view = WKWebView(frame: .zero, configuration: configuration)
+        view.customUserAgent = DeviceUserAgent.safari
         view.navigationDelegate = self
         view.uiDelegate = self
         webView = view

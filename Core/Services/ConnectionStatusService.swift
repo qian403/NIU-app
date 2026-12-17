@@ -49,6 +49,7 @@ actor ConnectionStatusService {
             configuration.httpShouldSetCookies = false
             configuration.urlCredentialStorage = nil
             configuration.urlCache = nil
+            configuration.useDeviceUserAgent()
             self.session = URLSession(configuration: configuration, delegate: SchoolServerTrust.delegate, delegateQueue: nil)
         }
     }

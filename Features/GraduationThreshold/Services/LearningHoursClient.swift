@@ -19,6 +19,7 @@ nonisolated struct LearningHoursClient: LearningHoursFetching {
         configuration.timeoutIntervalForResource = 60
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.useDeviceUserAgent()
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
 

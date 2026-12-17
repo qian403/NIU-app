@@ -347,6 +347,7 @@ with tempfile.TemporaryDirectory(prefix="niu-mail-check-") as directory:
         root / "Features/Mail/Services/MailService.swift",
         root / "Features/Mail/Services/MailCaptchaRecognizer.swift",
         root / "Features/Mail/ViewModels/MailViewModel.swift",
+        root / "NIU-LiveActivities/DeviceUserAgent.swift",
     ]
     subprocess.run([
         "xcrun", "swiftc", "-swift-version", "5", "-module-cache-path", str(temp / "ModuleCache"),

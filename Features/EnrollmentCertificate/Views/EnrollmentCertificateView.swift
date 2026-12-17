@@ -446,6 +446,7 @@ private struct EnrollmentSchoolLoginView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         let view = WKWebView(frame: .zero, configuration: config)
+        view.customUserAgent = DeviceUserAgent.safari
         view.navigationDelegate = context.coordinator
         view.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
         return view

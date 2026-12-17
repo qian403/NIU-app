@@ -83,6 +83,7 @@ final class GraduationThresholdWebManager: NSObject, ObservableObject {
         config.websiteDataStore = .default()
 
         let wv = WKWebView(frame: .zero, configuration: config)
+        wv.customUserAgent = DeviceUserAgent.safari
         wv.navigationDelegate = self
         wv.allowsBackForwardNavigationGestures = false
         self.webView = wv

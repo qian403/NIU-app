@@ -172,6 +172,7 @@ with tempfile.TemporaryDirectory(prefix='niu-postal-ui-') as directory:
     run(['xcrun', '--sdk', 'iphonesimulator', 'swiftc', '-swift-version', '5', '-sdk', sdk,
          '-target', 'arm64-apple-ios26.0-simulator', '-parse-as-library',
          '-module-cache-path', str(folder / 'ModuleCache'), *map(str, files),
+         str(root / 'NIU-LiveActivities/DeviceUserAgent.swift'),
          str(root / 'Core/Models/User.swift'), str(root / 'Shared/Theme/Theme.swift'), str(screen), str(source),
          '-o', str(app / 'PostalChecks')], check=True)
     run(['codesign', '--force', '--sign', '-', str(app)], check=True, stdout=subprocess.DEVNULL)

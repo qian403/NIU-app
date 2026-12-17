@@ -413,5 +413,6 @@ with tempfile.TemporaryDirectory(prefix='niu-postal-check-') as directory:
         'Models/PostalModels.swift', 'Services/PostalService.swift', 'ViewModels/PostalQueryViewModel.swift')]
     binary = folder / 'checks'
     subprocess.run(['xcrun', 'swiftc', '-swift-version', '5', '-module-cache-path', str(folder / 'ModuleCache'),
-                    '-parse-as-library', *map(str, files), str(checks), '-o', str(binary)], check=True)
+                    '-parse-as-library', *map(str, files), str(root / 'NIU-LiveActivities/DeviceUserAgent.swift'),
+                    str(checks), '-o', str(binary)], check=True)
     subprocess.run([str(binary)] + (['--live'] if args.live else []), check=True, timeout=90 if args.live else 20)

@@ -322,6 +322,7 @@ with tempfile.TemporaryDirectory(prefix='niu-calendar-swift-') as folder:
     main.write_text(checks.replace('@main struct CalendarClientChecks', widget + '\n@main struct CalendarClientChecks'))
     binary = path / 'checks'
     sources = ['NIU-LiveActivities/AcademicCalendarStore.swift',
+               'NIU-LiveActivities/DeviceUserAgent.swift',
                'Features/AcademicCalendar/Models/AcademicCalendarModels.swift',
                'Features/AcademicCalendar/ViewModels/AcademicCalendarViewModel.swift']
     subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-target', 'arm64-apple-macos26.0',

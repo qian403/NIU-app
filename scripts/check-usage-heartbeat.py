@@ -155,6 +155,6 @@ with tempfile.TemporaryDirectory(prefix="niu-usage-heartbeat-") as directory:
     binary = directory / "checks"
     subprocess.run([
         "xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(directory / "ModuleCache"),
-        str(SOURCE), str(fixture), "-o", str(binary),
+        str(SOURCE), str(ROOT / "NIU-LiveActivities/DeviceUserAgent.swift"), str(fixture), "-o", str(binary),
     ], check=True)
     subprocess.run([str(binary)], check=True, timeout=20)

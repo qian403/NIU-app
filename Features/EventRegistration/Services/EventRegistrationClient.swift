@@ -597,7 +597,7 @@ final class EventRegistrationClient: NSObject, EventRegistrationServing, WKNavig
             source: "globalThis.niuActivityDocumentReady = true;",
             injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         let view = WKWebView(frame: .zero, configuration: configuration)
-        view.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+        view.customUserAgent = DeviceUserAgent.safari
         view.navigationDelegate = self
         view.uiDelegate = self
         webView = view
