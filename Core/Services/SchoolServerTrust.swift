@@ -13,6 +13,17 @@ import Security
 enum SchoolServerTrust {
     /// 給連到學校主機的 URLSession 使用：`URLSession.shared` 的 task delegate，或自建 session 的 delegate。
     nonisolated static let delegate = Delegate()
+    nonisolated static func applyBrowserHeaders(to request: inout URLRequest, token: String) {
+        request.setDeviceUserAgent()
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        request.setValue("zh-TW,zh;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+        request.setValue("https://ccsys1.niu.edu.tw", forHTTPHeaderField: "Origin")
+        request.setValue("https://ccsys1.niu.edu.tw/SSO/", forHTTPHeaderField: "Referer")
+        request.setValue("niu_sso_at=\(token)", forHTTPHeaderField: "Cookie")
+        request.setValue("empty", forHTTPHeaderField: "Sec-Fetch-Dest")
+        request.setValue("cors", forHTTPHeaderField: "Sec-Fetch-Mode")
+        request.setValue("same-origin", forHTTPHeaderField: "Sec-Fetch-Site")
+    }
 
     nonisolated final class Delegate: NSObject, URLSessionTaskDelegate, Sendable {
         func urlSession(

@@ -16,12 +16,23 @@ function makeViewBody(marker) {
     const view = source.slice(source.indexOf(marker));
     return view.slice(0, view.indexOf('public func update'));
 }
-assert.match(makeViewBody('public func makeNSView'), /webView\.customUserAgent = ssoLoginSafariUserAgent/,
-    'macOS login webview must present the Safari user agent');
-assert.match(makeViewBody('public func makeUIView'), /webView\.customUserAgent = ssoLoginSafariUserAgent/,
-    'iOS login webview must present the Safari user agent');
-assert.match(source, /Safari\/604\.1/, 'user agent must contain the mobile Safari token');
-assert.match(source, /Safari\/605\.1\.15/, 'user agent must contain the desktop Safari token');
+assert.match(makeViewBody('public func makeNSView'), /webView\.customUserAgent = DeviceUserAgent\.safari/,
+    'macOS login webview must present the browser user agent');
+assert.match(makeViewBody('public func makeUIView'), /webView\.customUserAgent = DeviceUserAgent\.safari/,
+    'iOS login webview must present the browser user agent');
+const trust = fs.readFileSync(path.join(__dirname,
+    '../Core/Services/SchoolServerTrust.swift'), 'utf8');
+const userAgent = fs.readFileSync(path.join(__dirname,
+    '../NIU-LiveActivities/DeviceUserAgent.swift'), 'utf8');
+assert.match(userAgent, /Safari\/604\.1/, 'user agent must contain the mobile Safari token');
+assert.match(userAgent, /Safari\/605\.1\.15/, 'user agent must contain the desktop Safari token');
+assert.match(userAgent, /operatingSystemVersion/, 'iOS user agent must follow the device OS version');
+const authorization = source.slice(source.indexOf('private func fetchAuthorizationInfo'),
+    source.indexOf('private func bootstrapLegacyPortalSession'));
+assert.match(trust, /niu_sso_at=/, 'browser requests must carry the SSO cookie');
+assert.match(authorization, /SchoolServerTrust\.applyBrowserHeaders\(to: &request, token: token\)/,
+    'Authorization/info must use browser cookie headers');
+assert.doesNotMatch(authorization, /Bearer/, 'Authorization/info must not use Bearer headers');
 const script = section.match(/let script = """\n([\s\S]*?)\n\s*"""/)[1];
 
 function element(text, icon, visible = true, loading = false) {
@@ -35,8 +46,9 @@ function element(text, icon, visible = true, loading = false) {
     };
 }
 
-function poll({ popup, danger, token = '' } = {}) {
+function poll({ popup, danger, token = '', pathname = '/SSO/login', hostname = 'ccsys1.niu.edu.tw' } = {}) {
     return JSON.parse(vm.runInNewContext(script, {
+        location: { hostname, pathname },
         sessionStorage: { getItem: () => token },
         getComputedStyle: () => ({ visibility: 'visible' }),
         document: {
@@ -56,7 +68,13 @@ for (let tick = 0; tick < 4; tick++) {
     assert.equal(poll({ popup: element('登入中...', null, true, true) }).error, '');
 }
 assert.deepEqual(poll({ popup: element('登入成功', 'success'), token: 'fixture-token' }),
-    { token: 'fixture-token', error: '' });
+    { token: 'fixture-token', loggedIn: false, error: '' });
+// Leaving /SSO/login means the portal accepted this login; a cookie from an
+// earlier session must not count while the login page is still shown.
+assert.equal(poll().loggedIn, false);
+assert.equal(poll({ pathname: '/SSO/' }).loggedIn, true);
+assert.equal(poll({ pathname: '/SSO/change-password' }).loggedIn, false);
+assert.equal(poll({ pathname: '/SSO/', hostname: 'evil.example' }).loggedIn, false);
 assert.equal(poll({ popup: element('登入成功', 'success') }).error, '');
 assert.equal(poll({ popup: element('系統公告', 'info') }).error, '');
 assert.equal(poll({ popup: element('一般注意事項', 'warning') }).error, '');
@@ -68,7 +86,7 @@ assert.equal(poll({ popup: element('帳號已鎖定', 'warning') }).error, '帳�
 assert.equal(poll({ popup: element('上次失敗', 'error', false) }).error, '');
 assert.equal(poll({ danger: element('登入失敗', null) }).error, '登入失敗');
 assert.equal(poll({ danger: element('上次失敗', null, false) }).error, '');
-console.log('PASS: login loading → token; success/info/warnings; actual and hidden errors');
+console.log('PASS: login loading → token; logged-in path; success/info/warnings; actual and hidden errors');
 
 const fillSection = source.slice(source.indexOf('private func fillModernLoginForm'));
 const fillTemplate = fillSection.match(/let script = """\n([\s\S]*?)\n\s*"""/)[1];

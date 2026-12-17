@@ -88,6 +88,10 @@ for path in ["Core/Services/SSOGUIDBridge.swift", "Core/Services/SSOTokenRenewer
 login = (root / "Features/Authentication/Services/SSOLoginWebView.swift").read_text()
 info = login[login.index("private func fetchAuthorizationInfo"):login.index("private func bootstrapLegacyPortalSession")]
 assert delegate in info, "Authorization/info must use the school trust"
+assert 'SchoolServerTrust.applyBrowserHeaders' in info, "Authorization/info must use browser cookie headers"
+for path in ["Core/Services/SSOGUIDBridge.swift", "Core/Services/SSOTokenRenewer.swift"]:
+    assert 'SchoolServerTrust.applyBrowserHeaders' in (root / path).read_text(), f"{path} must use browser cookie headers"
+assert 'niu_sso_at=' in trust, "Browser requests must carry the SSO cookie"
 for path in ["Features/Authentication/Services/SSOLoginWebView.swift",
              "Features/GradeHistory/Views/GradeHistoryView.swift",
              "Features/ClassSchedule/Services/ClassScheduleWebView.swift",

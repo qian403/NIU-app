@@ -84,16 +84,19 @@ extension String {
 
         // Success: JWT expiry wins, account binding is kept, the request carries the bearer token.
         reset()
-        var sentAuthorization: String?
+        var sentCookie: String?
+        var sentUserAgent: String?
         var renewer = SSOTokenRenewer { request in
-            sentAuthorization = request.value(forHTTPHeaderField: "Authorization")
+            sentCookie = request.value(forHTTPHeaderField: "Cookie")
+            sentUserAgent = request.value(forHTTPHeaderField: "User-Agent")
             return response(200, #"{"token":"jwt-new","exp":"garbage"}"#)
         }
         let result1 = await renewer.renew()
         precondition(result1)
         precondition(store.token == "jwt-new" && store.account == "fixture"
                      && store.expiration == "2099-01-01T00:00:00Z")
-        precondition(sentAuthorization == "Bearer old-token")
+        precondition(sentCookie == "niu_sso_at=old-token")
+        precondition(sentUserAgent == DeviceUserAgent.safari)
 
         // Non-JWT token falls back to the payload exp; .NET fractions are trimmed.
         reset()
@@ -103,6 +106,21 @@ extension String {
         precondition(SSOTokenRenewer.normalizedExpiration("4070908800") == "2099-01-01T00:00:00Z")
         precondition(SSOTokenRenewer.normalizedExpiration("not a date") == nil,
                      "Unreadable expiry must not be stored as a raw string")
+
+        // Cookie sessions: the body only carries exp/success; the token comes in Set-Cookie.
+        reset()
+        renewer = SSOTokenRenewer { _ in
+            let url = URL(string: "https://ccsys1.niu.edu.tw/SSO/API/Login/refreshToken")!
+            return (Data(#"{"success":true,"message":"ok","exp":"2099-01-01T00:00:00Z"}"#.utf8),
+                    HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                    headerFields: ["Set-Cookie": "niu_sso_at=cookie-new; path=/; secure; HttpOnly"])!)
+        }
+        let cookieResult = await renewer.renew()
+        precondition(cookieResult && store.token == "cookie-new" && store.expiration == "2099-01-01T00:00:00Z")
+        reset()
+        renewer = SSOTokenRenewer { _ in response(200, #"{"success":true,"exp":"2099-01-01T00:00:00Z"}"#) }
+        let missingResult = await renewer.renew()
+        precondition(!missingResult && store.token == "old-token", "No token in body or cookie keeps the old one")
 
         // Not near expiry: no request at all.
         reset()
@@ -255,5 +273,6 @@ with tempfile.TemporaryDirectory(prefix="niu-sso-renewal-") as directory:
                     "-enable-upcoming-feature", "NonisolatedNonsendingByDefault",
                     "-enable-upcoming-feature", "InferIsolatedConformances",
                     "-warnings-as-errors",
-                    "-module-cache-path", str(folder / "ModuleCache"), *files, str(root / "Core/Services/SchoolServerTrust.swift"), "-o", str(binary)], check=True)
+                    "-module-cache-path", str(folder / "ModuleCache"), *files, str(root / "Core/Services/SchoolServerTrust.swift"),
+                    str(root / "NIU-LiveActivities/DeviceUserAgent.swift"), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

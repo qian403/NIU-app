@@ -1,9 +1,9 @@
 import Foundation
 
-/// Silent sliding renewal for the SSO bearer token.
+/// Silent sliding renewal for the SSO cookie token.
 ///
 /// The school's own web client keeps its session alive by calling
-/// `POST /SSO/API/Login/refreshToken` with the current bearer token. That call
+/// `POST /SSO/API/Login/refreshToken` with the current SSO cookie token. That call
 /// needs no credentials and no Turnstile token, so renewing through it never
 /// opens the login page. Renewal never falls back to the login page itself:
 /// features re-login on their own when the school actually rejects the token.
@@ -59,11 +59,8 @@ final class SSOTokenRenewer {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpMethod = "POST"
         request.timeoutInterval = 15
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        // Header parity with the school's browser client.
-        request.setValue("https://ccsys1.niu.edu.tw/SSO/login", forHTTPHeaderField: "Referer")
+        SchoolServerTrust.applyBrowserHeaders(to: &request, token: token)
         request.httpBody = Data("{}".utf8)
 
         let data: Data
@@ -109,8 +106,9 @@ final class SSOTokenRenewer {
                 }
             }
         }
+        // Cookie-based sessions return the new token only in `Set-Cookie: niu_sso_at`.
         guard let payload = try? JSONDecoder().decode(Payload.self, from: data),
-              let renewed = payload.token?.nilIfEmpty else {
+              let renewed = payload.token?.nilIfEmpty ?? Self.sessionCookie(in: response) else {
             print("[SSOTokenRenewer] 續期回應格式不符")
             return false
         }
@@ -121,6 +119,15 @@ final class SSOTokenRenewer {
         }
         SSOTokenStore.shared.save(token: renewed, exp: expiration, account: account)
         return SSOTokenStore.shared.token == renewed
+    }
+
+    private static func sessionCookie(in response: URLResponse) -> String? {
+        guard let http = response as? HTTPURLResponse, let url = http.url else { return nil }
+        let fields = http.allHeaderFields.reduce(into: [String: String]()) { result, field in
+            if let key = field.key as? String, let value = field.value as? String { result[key] = value }
+        }
+        return HTTPCookie.cookies(withResponseHeaderFields: fields, for: url)
+            .first { $0.name == "niu_sso_at" }?.value.nilIfEmpty
     }
 
     /// The school's web app parses `exp` with `new Date(String(exp))`. Accept

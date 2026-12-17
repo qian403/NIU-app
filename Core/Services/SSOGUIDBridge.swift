@@ -43,8 +43,7 @@ enum SSOGUIDBridge {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 15
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        SchoolServerTrust.applyBrowserHeaders(to: &request, token: token)
 
         let (data, response) = try await URLSession.shared.data(for: request, delegate: SchoolServerTrust.delegate)
         try Task.checkCancellation()

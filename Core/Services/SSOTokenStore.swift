@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// The SSO bearer token grants access to the academic GUID bridge. Store it with
+/// The SSO cookie token grants access to the academic GUID bridge. Store it with
 /// the same device-only protection as the other login credentials.
 @MainActor
 final class SSOTokenStore {

@@ -42,22 +42,6 @@ private func sso_formURLEncodedDataOrdered(_ items: [(String, String)]) -> Data?
 }
 
 private let ssoModernLoginURLString = "https://ccsys1.niu.edu.tw/SSO/login"
-/// Cloudflare Turnstile reads WKWebView's default user agent (no `Safari/`
-/// token) as a non-browser client and falls back to interactive human
-/// verification far more often. Identify as the device's own mobile Safari
-/// (desktop Safari on macOS) so managed verification usually clears silently.
-private let ssoLoginSafariUserAgent: String = {
-    #if os(macOS)
-    return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-        + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
-    #else
-    let version = ProcessInfo.processInfo.operatingSystemVersion
-    let os = "\(version.majorVersion)_\(version.minorVersion)"
-    return "Mozilla/5.0 (iPhone; CPU iPhone OS \(os) like Mac OS X) "
-        + "AppleWebKit/605.1.15 (KHTML, like Gecko) "
-        + "Version/\(version.majorVersion).\(version.minorVersion) Mobile/15E148 Safari/604.1"
-    #endif
-}()
 private let ssoLegacyDefaultURLString = "https://ccsys.niu.edu.tw/SSO/Default.aspx"
 private let ssoLegacyMainURLString = "https://ccsys.niu.edu.tw/SSO/StdMain.aspx"
 
@@ -181,7 +165,7 @@ public struct SSOLoginWebView: SSOViewRepresentable {
         config.websiteDataStore = .default()
 
         let webView = WKWebView(frame: .zero, configuration: config)
-        webView.customUserAgent = ssoLoginSafariUserAgent
+        webView.customUserAgent = DeviceUserAgent.safari
         webView.navigationDelegate = context.coordinator
 
         if let url = URL(string: ssoModernLoginURLString) {
@@ -208,7 +192,7 @@ public struct SSOLoginWebView: SSOViewRepresentable {
         config.websiteDataStore = .default()
 
         let webView = WKWebView(frame: .zero, configuration: config)
-        webView.customUserAgent = ssoLoginSafariUserAgent
+        webView.customUserAgent = DeviceUserAgent.safari
         webView.navigationDelegate = context.coordinator
 
         if let url = URL(string: ssoModernLoginURLString) {
@@ -801,7 +785,7 @@ public struct SSOLoginWebView: SSOViewRepresentable {
         }
 
         /// The portal keeps its access token in the HttpOnly `niu_sso_at` cookie; only the
-        /// native cookie store can read it. The API still accepts it as a bearer token.
+        /// native cookie store can read it, and the API accepts it as the Cookie header.
         private func readSessionCookie(in webView: WKWebView, completion: @escaping (String?) -> Void) {
             webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
                 let token = cookies.first {
@@ -939,9 +923,7 @@ public struct SSOLoginWebView: SSOViewRepresentable {
                 var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
                 request.httpMethod = "GET"
                 request.timeoutInterval = 15
-                request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
-                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                request.setValue(ssoModernLoginURLString, forHTTPHeaderField: "Referer")
+                SchoolServerTrust.applyBrowserHeaders(to: &request, token: token)
 
                 do {
                     let (data, response) = try await URLSession.shared.data(for: request, delegate: SchoolServerTrust.delegate)
@@ -1267,7 +1249,9 @@ public struct SSOLoginWebView: SSOViewRepresentable {
                 return
             }
 
-            let task = URLSession.shared.dataTask(with: url) { data, response, error in
+            var request = URLRequest(url: url)
+            request.setDeviceUserAgent()
+            let task = URLSession.shared.dataTask(with: request) { data, response, error in
                 func finish(_ image: SSOImage?) {
                     DispatchQueue.main.async {
                         completion(image)

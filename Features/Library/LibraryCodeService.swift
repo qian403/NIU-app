@@ -11,7 +11,7 @@ enum LibraryCodeKind: String, CaseIterable, Identifiable {
 
 /// Mirrors the student portal's LibraryService. Codes stay in memory and are
 /// requested only for the signed-in AppState user. The school's QRCode API
-/// requires the same ccsys1 SSO bearer token the portal sends; the token is
+/// takes a short-lived ticket traded for the ccsys1 SSO cookie token; the token is
 /// used only when it belongs to that user and is never logged.
 @MainActor
 final class LibraryCodeService {
@@ -25,6 +25,7 @@ final class LibraryCodeService {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 40
+        configuration.useDeviceUserAgent()
         session = URLSession(configuration: configuration)
     }
 
@@ -94,14 +95,20 @@ final class LibraryCodeService {
                 throw LibraryCodeError.loginRequired
             }
 
+            // The QRCode API takes a short-lived ticket, not the SSO token itself.
+            guard let ticket = try await qrCodeTicket(token: token) else {
+                if attempt == 0 { continue }
+                throw LibraryCodeError.loginRequired
+            }
+
             var request = URLRequest(url: baseURL.appendingPathComponent(path))
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("Bearer \(ticket)", forHTTPHeaderField: "Authorization")
             // Header parity with the portal page that calls this API.
-            request.setValue("https://ccsys1.niu.edu.tw", forHTTPHeaderField: "Origin")
-            request.setValue("https://ccsys1.niu.edu.tw/", forHTTPHeaderField: "Referer")
+            request.setValue(Self.portalOrigin, forHTTPHeaderField: "Origin")
+            request.setValue(Self.portalOrigin + "/", forHTTPHeaderField: "Referer")
             request.httpBody = try JSONEncoder().encode(body)
 
             let (data, status) = try await perform(request)
@@ -118,6 +125,41 @@ final class LibraryCodeService {
         throw LibraryCodeError.loginRequired
     }
 
+    private static let portalOrigin = "https://ccsys1.niu.edu.tw"
+
+    /// Trades the SSO token (sent as the portal's own cookie) for the ticket the
+    /// QRCode API accepts, valid for about two minutes. Returns nil when the
+    /// school rejects the token, so the caller can renew it once.
+    private func qrCodeTicket(token: String) async throws -> String? {
+        var request = URLRequest(url: URL(string: Self.portalOrigin + "/SSO/API/Authorization/qrcode-ticket")!)
+        request.httpMethod = "POST"
+        SchoolServerTrust.applyBrowserHeaders(to: &request, token: token)
+        // IIS answers 411 to a POST without a length; an empty body sends Content-Length: 0.
+        request.httpBody = Data()
+
+        let (data, status) = try await perform(request)
+        // Path and status only; never the token or ticket.
+        print("[LibraryCode] POST qrcode-ticket status=\(status)")
+        if status == 401 || status == 403 { return nil }
+        guard (200..<300).contains(status) else { throw LibraryCodeError.unavailable }
+
+        struct TicketResponse: Decodable {
+            let ticket: String?
+            private enum CodingKeys: String, CodingKey { case upper = "Ticket", lower = "ticket" }
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                ticket = (try? container.decode(String.self, forKey: .upper))
+                    ?? (try? container.decode(String.self, forKey: .lower))
+            }
+        }
+        guard let ticket = (try? JSONDecoder().decode(TicketResponse.self, from: data))?.ticket?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+              !ticket.isEmpty else {
+            throw LibraryCodeError.invalidResponse
+        }
+        return ticket
+    }
+
     private func send(_ request: URLRequest) async throws -> Data {
         let (data, status) = try await perform(request)
         guard (200..<300).contains(status) else { throw LibraryCodeError.unavailable }
@@ -128,7 +170,8 @@ final class LibraryCodeService {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            // ccsys1 may need the school's extra root certificate.
+            (data, response) = try await session.data(for: request, delegate: SchoolServerTrust.delegate)
         } catch {
             // Error descriptions can contain the request URL; log the code only.
             print("[LibraryCode] \(request.url?.path ?? "") 連線失敗 code=\((error as NSError).code)")
