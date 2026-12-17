@@ -122,3 +122,4 @@ __pycache__/
 # Merge leftovers and local cleanup staging
 *.orig
 /_to_delete/
+.alma-snapshots
