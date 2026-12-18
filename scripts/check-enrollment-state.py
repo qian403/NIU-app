@@ -37,7 +37,7 @@ extension String { var nilIfEmpty: String? { isEmpty ? nil : self } }
     func cancel() {}
 }
 nonisolated struct EnrollmentPDFService {
-    init(studentID: String) {}
+    init(acadeEntry: @escaping @MainActor @Sendable () async throws -> URL) {}
     func load(cookies: [HTTPCookie]) async throws -> Data { fatalError("Live PDF must not be used") }
 }
 @MainActor final class Gate {
@@ -69,11 +69,24 @@ nonisolated struct EnrollmentPDFService {
         for raw in ["http://ccsys.niu.edu.tw/SSO/Std002.aspx", "https://example.com/SSO/StdMain.aspx", "https://ccsys.niu.edu.tw/unexpected"] {
             precondition(!EnrollmentEndpoint.allowsRegistrationNavigation(URL(string: raw)!))
         }
-        precondition(EnrollmentEndpoint.certificate(studentID: "../other") == nil)
-        let pdfURL = EnrollmentEndpoint.certificate(studentID: record.studentID)!
-        precondition(EnrollmentEndpoint.isCertificate(pdfURL, studentID: record.studentID))
-        for raw in ["http://ccsys.niu.edu.tw/MvcTeam/AcadeExport/StudyProved/T0000001", "https://example.com/MvcTeam/AcadeExport/StudyProved/T0000001", "https://ccsys.niu.edu.tw/MvcTeam/AcadeExport/StudyProved/T0000002", pdfURL.absoluteString + "?token=invalid"] {
-            precondition(!EnrollmentEndpoint.isCertificate(URL(string: raw)!, studentID: record.studentID))
+        let pdfURL = URL(string: "https://ccsys.niu.edu.tw/MvcTeam/AcadeExport/StudyProved")!
+        precondition(EnrollmentEndpoint.isCertificate(pdfURL))
+        for raw in ["http://ccsys.niu.edu.tw/MvcTeam/AcadeExport/StudyProved", "https://example.com/MvcTeam/AcadeExport/StudyProved", "https://ccsys.niu.edu.tw/MvcTeam/AcadeExport/StudyProvedSso?GUID=synthetic", pdfURL.absoluteString + "?token=invalid", "https://ccsys.niu.edu.tw:8443/MvcTeam/AcadeExport/StudyProved"] {
+            precondition(!EnrollmentEndpoint.isCertificate(URL(string: raw)!))
+        }
+        let link = "https://ccsys.niu.edu.tw/MvcTeam/AcadeExport/StudyProvedSso?GUID=0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
+        precondition(EnrollmentEndpoint.certificateLink(in: "<script>window.open('\(link)');</script>")?.absoluteString == link)
+        precondition(EnrollmentEndpoint.certificateLink(in: "<a href=\"\(link)\">列印</a>")?.absoluteString == link)
+        for html in ["", "<p>逾時</p>", "window.open('http://ccsys.niu.edu.tw/MvcTeam/AcadeExport/StudyProvedSso?GUID=0f1e2d3c4b5a')",
+                     "window.open('https://ccsys.niu.edu.tw.example.com/MvcTeam/AcadeExport/StudyProvedSso?GUID=0f1e2d3c4b5a')",
+                     "window.open('\(link)&next=https://example.com')", "window.open('\(link)@example.com')"] {
+            precondition(EnrollmentEndpoint.certificateLink(in: html) == nil, html)
+        }
+        for raw in ["https://acade.niu.edu.tw/NIU/MenuRedirect.aspx", "https://ccsys.niu.edu.tw/MvcTeam/Account/Sso?guid=x"] {
+            precondition(EnrollmentEndpoint.allowsCertificateHop(URL(string: raw)!))
+        }
+        for raw in ["http://acade.niu.edu.tw/", "https://example.com/", "https://ccsys1.niu.edu.tw/SSO/", "https://user@ccsys.niu.edu.tw/"] {
+            precondition(!EnrollmentEndpoint.allowsCertificateHop(URL(string: raw)!))
         }
         precondition(!EnrollmentEndpoint.isCertificateLogin(URL(string: "https://example.com/MvcTeam/Account/Login")!))
         var loads = 0
@@ -129,11 +142,11 @@ nonisolated struct EnrollmentPDFService {
         pendingPDF.cancel()
         pdfGate?.resume(returning: Data("old-pdf".utf8)); try await settle()
         precondition(pendingPDF.pdfData == nil && !pendingPDF.isLoadingPDF)
-        let mvcLogin = EnrollmentCertificateViewModel(currentSession: {"A"}, currentAccount: {"T0000001"}, loadRegistration: { _ in snapshot }, loadPDF: { _ in throw EnrollmentError.sessionExpired })
-        await mvcLogin.refreshAndWait()
-        mvcLogin.showCertificate(); try await settle()
-        precondition(mvcLogin.certificateLoginURL == pdfURL && !mvcLogin.isLoadingPDF)
-        print("PASS: endpoint ownership, single-pass expiry, offline classification, cancellation, stale requests, account switch, PDF cancellation, separate MvcTeam login")
+        let expiredPDF = EnrollmentCertificateViewModel(currentSession: {"A"}, currentAccount: {"T0000001"}, loadRegistration: { _ in snapshot }, loadPDF: { _ in throw EnrollmentError.sessionExpired })
+        await expiredPDF.refreshAndWait()
+        expiredPDF.showCertificate(); try await settle()
+        precondition(expiredPDF.errorMessage?.contains("登入") == true && expiredPDF.pdfData == nil && !expiredPDF.isLoadingPDF)
+        print("PASS: certificate link and hosts, single-pass expiry, offline classification, cancellation, stale requests, account switch, PDF cancellation and expiry")
     }
 }
 '''

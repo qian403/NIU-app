@@ -10,7 +10,6 @@ final class EnrollmentCertificateViewModel: ObservableObject {
     @Published private(set) var isLoadingPDF = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var updatedAt: Date?
-    @Published private(set) var certificateLoginURL: URL?
     @Published private(set) var registrationWebView: WKWebView?
     @Published private(set) var loadStage = EnrollmentLoadStage.connecting
 
@@ -33,7 +32,8 @@ final class EnrollmentCertificateViewModel: ObservableObject {
          makeRegistrationService: @escaping @MainActor () -> EnrollmentRegistrationService = { EnrollmentRegistrationService() },
          loadPDF: @escaping @MainActor (String) async throws -> Data = { studentID in
              let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
-             return try await EnrollmentPDFService(studentID: studentID).load(cookies: cookies)
+             return try await EnrollmentPDFService(acadeEntry: { try await EnrollmentCertificateViewModel.acadeEntry(account: studentID) })
+                 .load(cookies: cookies)
          }) {
         self.currentSession = currentSession
         self.currentAccount = currentAccount
@@ -105,12 +105,6 @@ final class EnrollmentCertificateViewModel: ObservableObject {
                 let data = try await self.loadPDF(studentID)
                 guard self.isCurrent(operation) else { return }
                 self.pdfData = data
-                self.certificateLoginURL = nil
-            } catch EnrollmentError.sessionExpired {
-                if self.isCurrent(operation) {
-                    self.certificateLoginURL = EnrollmentEndpoint.certificate(studentID: studentID)
-                    self.errorMessage = "證明服務需要另外登入，請開啟校方登入頁完成後再取得 PDF"
-                }
             } catch {
                 if self.isCurrent(operation), !(error is CancellationError) { self.errorMessage = Self.message(for: error) }
             }
@@ -144,10 +138,24 @@ final class EnrollmentCertificateViewModel: ObservableObject {
         snapshot = nil
         pdfData = nil
         updatedAt = nil
-        certificateLoginURL = nil
         isLoading = false
         isLoadingPDF = false
         sessionID = nil
+    }
+
+    /// A fresh acade entry for the certificate. A rejected SSO token is renewed
+    /// once through the shared re-login, like the registration query.
+    private static func acadeEntry(account: String) async throws -> URL {
+        let guid: String
+        do {
+            guid = try await SSOGUIDBridge.requestGUID(account: account)
+        } catch let error as URLError where error.code == .userAuthenticationRequired {
+            guard await SSOSessionService.shared.requestRefresh(force: true) else { throw EnrollmentError.sessionExpired }
+            try Task.checkCancellation()
+            guid = try await SSOGUIDBridge.requestGUID(account: account)
+        }
+        guard let url = SSOGUIDBridge.acadeLoginURL(guid: guid) else { throw EnrollmentError.invalidResponse }
+        return url
     }
 
     private func isCurrent(_ operation: UUID) -> Bool {

@@ -26,12 +26,14 @@ assert.equal(menuWindow.__niuEnrollmentPreviousDocument, initialTarget.document)
 assert.equal(vm.runInNewContext(menuScript, {window: {frames: {}}}), 'waiting-menu');
 const headers = ['註冊學年期', '學號', '姓名', '系所', '年級', '班別', '在學狀態', '註冊狀態', '註冊日期', '備註'];
 const values = ['1151', 'T0000001', '測試學生', '測試學系', '3', '', '在學', '已註冊(繳費)', '115/08/31', ''];
-function page({names = headers, data = [values], disabled = false, table = true, text = ''} = {}) {
+// Before 2026-12 the page had a #Q_STNO query field and a GoToPrint button.
+function page({names = headers, data = [values], disabled = false, button = true, query = true, table = true, text = ''} = {}) {
     const rows = data.map(values => ({cells: values.map(innerText => ({innerText})), querySelector: () => null, innerText: values.join(' ')}));
     return {location: {pathname: '/NIU/Application/ENR/ENR50/ENR5020_01.aspx'}, frames: [], document: {
         body: {innerText: text},
         getElementById(id) {
-            if (id === 'GoToPrint') return {disabled};
+            if (id === 'GoToPrint') return button ? {disabled} : null;
+            if (id === 'Q_STNO') return query ? {value: 'T0000001'} : null;
             if (id === 'DataGrid' && table) return {rows, querySelectorAll: () => names.map(innerText => ({innerText: innerText + ' ↓'}))};
             return null;
         }
@@ -78,6 +80,11 @@ assert.equal(JSON.parse(run(page({disabled: true}))).canPrint, false);
 assert.deepEqual(JSON.parse(run(page({data: []}))), {records: [], canPrint: false});
 assert.deepEqual(JSON.parse(run(page({table: false, text: '查無資料'}))), {records: [], canPrint: false});
 assert.equal(run(page({table: false, text: '正在載入'})), null);
+// 2026-12 page: only the signed-in student, no query field or print button.
+assert.equal(JSON.parse(run(page({button: false, query: false}))).canPrint, true);
+assert.equal(JSON.parse(run(page({button: false, query: false, data: []}))).canPrint, false);
+// The old page without its print button still cannot print.
+assert.equal(JSON.parse(run(page({button: false}))).canPrint, false);
 assert.equal(run(page({names: headers.slice(1)})), 'invalid');
 assert.equal(run(page({data: [values.slice(1)]})), 'invalid');
 const noOwner = [...values]; noOwner[1] = '';

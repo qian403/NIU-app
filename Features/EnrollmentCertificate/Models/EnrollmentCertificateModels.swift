@@ -44,17 +44,30 @@ nonisolated enum EnrollmentEndpoint {
             || isLegacyPortalLanding(url) || url.absoluteString == "about:blank"
     }
 
-    static func certificate(studentID: String) -> URL? {
-        guard studentID.range(of: #"^[A-Za-z0-9]{4,32}$"#, options: .regularExpression) != nil else { return nil }
-        return URL(string: "https://ccsys.niu.edu.tw/MvcTeam/AcadeExport/StudyProved/\(studentID)")
+    /// The menu's 學籍及畢審 → 註冊作業 → 列印在學證明. The school encrypts the
+    /// target; it is the same for every student and answers with a page that
+    /// opens a one-time ccsys `StudyProvedSso?GUID=` link for the signed-in student.
+    static let printMenu = URL(string: "https://acade.niu.edu.tw/NIU/MenuRedirect.aspx?url=7IKSdWb1hdMFsJ2aLrgQDK3IEVveZFCSYf%2fuA7j7%2bZCmsoWmYp85PtR%2bMKTs7JXYbDCB5aMZyri04%2bt1CbpEqq%2b2x4YOQRKD")!
+
+    /// The one-time certificate link in the menu's response, if it is exactly the school's:
+    /// a single GUID parameter, so nothing can add a query field or change the target.
+    static func certificateLink(in html: String) -> URL? {
+        guard let match = html.firstMatch(of: #/https://ccsys\.niu\.edu\.tw/MvcTeam/AcadeExport/StudyProvedSso\?GUID=[^'"\s<>&#@\\)]{8,256}(?=['"\s<>)]|$)/#),
+              let url = URL(string: String(match.output)) else { return nil }
+        return url
     }
 
-    // Reject redirects before carrying a personal document request to another destination.
-    static func isCertificate(_ url: URL, studentID: String) -> Bool {
-        guard let expected = certificate(studentID: studentID) else { return false }
-        return url.scheme == "https" && url.host?.lowercased() == expected.host
+    /// The certificate request may only pass through the two school hosts over HTTPS.
+    static func allowsCertificateHop(_ url: URL) -> Bool {
+        url.scheme == "https" && ["acade.niu.edu.tw", "ccsys.niu.edu.tw"].contains(url.host?.lowercased() ?? "")
             && url.port == nil && url.user == nil && url.password == nil
-            && url.path.lowercased() == expected.path.lowercased() && url.query == nil
+    }
+
+    // ccsys opens its own session from the link, then serves the signed-in student's PDF.
+    static func isCertificate(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host?.lowercased() == "ccsys.niu.edu.tw"
+            && url.port == nil && url.user == nil && url.password == nil
+            && url.path.lowercased() == "/mvcteam/acadeexport/studyproved" && url.query == nil
     }
 
     static func isCertificateLogin(_ url: URL) -> Bool {
@@ -161,8 +174,11 @@ enum EnrollmentPageScript {
             if (!record.studentID || !record.semester) return 'invalid';
             records.push(record);
         }
+        // Since 2026-12 the page lists only the signed-in student, without the
+        // #Q_STNO query field or the GoToPrint button; printing moved to the menu.
         const button = d.getElementById('GoToPrint');
-        return JSON.stringify({records, canPrint: !!button && !button.disabled && records.length > 0});
+        const printable = button ? !button.disabled : !d.getElementById('Q_STNO');
+        return JSON.stringify({records, canPrint: printable && records.length > 0});
     })()
     """#
 }

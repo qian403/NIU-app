@@ -136,7 +136,7 @@ struct User { let username: String }
     static let recordHTML = #"""
     <body><p>載入中</p><script>
     function finishFixture() {
-        document.body.innerHTML = '<table id="DataGrid"><tr><th>註冊學年期</th><th>學號</th><th>姓名</th><th>系所</th><th>年級</th><th>在學狀態</th><th>註冊狀態</th><th>註冊日期</th></tr><tr><td>1151</td><td>T0000001</td><td>測試學生</td><td>測試學系</td><td>3</td><td>在學</td><td>已註冊</td><td>115/08/31</td></tr></table><button id="GoToPrint">列印在學證明</button>';
+        document.body.innerHTML = '<table id="DataGrid"><tr><th>註冊學年期</th><th>學號</th><th>姓名</th><th>系所</th><th>年級</th><th>在學狀態</th><th>註冊狀態</th><th>註冊日期</th></tr><tr><td>1151</td><td>T0000001</td><td>測試學生</td><td>測試學系</td><td>3</td><td>在學</td><td>已註冊</td><td>115/08/31</td></tr></table>';
     }
     </script></body>
     """#
@@ -279,7 +279,8 @@ with tempfile.TemporaryDirectory(prefix='niu-enrollment-lifecycle-') as temp:
     files = sorted((root / 'Features/EnrollmentCertificate').rglob('*.swift'))
     run('xcrun', 'swiftc', '-swift-version', '5', '-sdk', sdk,
         '-target', 'arm64-apple-ios26.0-simulator', '-parse-as-library',
-        '-module-cache-path', str(folder / 'ModuleCache'), *map(str, files), str(root / 'Shared/Theme/Theme.swift'), str(swift),
+        '-module-cache-path', str(folder / 'ModuleCache'), *map(str, files), str(root / 'Shared/Theme/Theme.swift'),
+        str(root / 'Core/Services/SchoolServerTrust.swift'), str(root / 'NIU-LiveActivities/DeviceUserAgent.swift'), str(swift),
         '-o', str(app / 'EnrollmentLifecycleChecks'))
     run('codesign', '--force', '--sign', '-', str(app), stdout=subprocess.DEVNULL)
     # A unique test bundle cannot replace the user's app or share its WK data store.

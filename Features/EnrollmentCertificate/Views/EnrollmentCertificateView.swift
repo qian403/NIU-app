@@ -8,8 +8,6 @@ struct EnrollmentCertificateView: View {
     @EnvironmentObject private var appState: AppState
     @StateObject private var model = EnrollmentCertificateViewModel()
     @State private var showPDF = false
-    @State private var showSchoolLogin = false
-    @State private var schoolLoginError: String?
     @State private var showRegistrationPage = false
     @State private var isWaitingLong = false
 
@@ -69,15 +67,14 @@ struct EnrollmentCertificateView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.snapshot == nil && !model.isLoading { model.refresh() } }
         .onChange(of: model.pdfData) { _, data in showPDF = data != nil }
-        .onChange(of: appState.currentUser?.username) { _, _ in showPDF = false; showSchoolLogin = false; model.cancel() }
+        .onChange(of: appState.currentUser?.username) { _, _ in showPDF = false; model.cancel() }
         .onChange(of: appState.isAuthenticated) { _, authenticated in
-            if !authenticated { showPDF = false; showSchoolLogin = false; model.cancel() }
+            if !authenticated { showPDF = false; model.cancel() }
         }
-        .onDisappear { if !showPDF && !showSchoolLogin { model.cancel() } }
+        .onDisappear { if !showPDF { model.cancel() } }
         .sheet(isPresented: $showPDF, onDismiss: model.dismissCertificate) {
             if let data = model.pdfData { EnrollmentCertificatePDFSheet(data: data) }
         }
-        .sheet(isPresented: $showSchoolLogin) { schoolLoginSheet }
     }
 
     private var registrationContent: some View {
@@ -177,16 +174,6 @@ struct EnrollmentCertificateView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.borderedProminent)
-            if model.certificateLoginURL != nil {
-                Button {
-                    schoolLoginError = nil
-                    showSchoolLogin = true
-                } label: {
-                    Label("開啟校方登入頁", systemImage: "safari")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.bordered)
-            }
         }
         .tint(Theme.Colors.accent)
     }
@@ -221,25 +208,6 @@ struct EnrollmentCertificateView: View {
         .padding(.vertical, Theme.Spacing.small)
         .background(.bar)
     }
-
-    @ViewBuilder private var schoolLoginSheet: some View {
-        if let url = model.certificateLoginURL {
-            NavigationStack {
-                EnrollmentSchoolLoginView(url: url, onReady: {
-                    showSchoolLogin = false
-                    // The next tap obtains cookies after the login sheet has fully closed.
-                }, onError: { schoolLoginError = $0 })
-                .navigationTitle("校方證明服務")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("返回") { showSchoolLogin = false } } }
-                .safeAreaInset(edge: .bottom) {
-                    Text(schoolLoginError ?? "完成校方登入後，返回並點選「顯示在學證明」。")
-                        .font(.footnote).padding().frame(maxWidth: .infinity).background(.regularMaterial)
-                }
-            }
-        }
-    }
-
 }
 
 private struct EnrollmentConnectingView: View {
@@ -435,59 +403,6 @@ private struct EnrollmentRegistrationWebView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
     // The service owns navigation and cancellation; removing this wrapper must not
     // cancel a replacement request while SwiftUI reconciles the view hierarchy.
-}
-
-private struct EnrollmentSchoolLoginView: UIViewRepresentable {
-    let url: URL
-    let onReady: () -> Void
-    let onError: (String) -> Void
-    func makeCoordinator() -> Coordinator { Coordinator(onReady: onReady, onError: onError) }
-    func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.customUserAgent = DeviceUserAgent.safari
-        view.navigationDelegate = context.coordinator
-        view.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
-        return view
-    }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
-    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
-        uiView.navigationDelegate = nil
-        uiView.stopLoading()
-    }
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        let onReady: () -> Void
-        let onError: (String) -> Void
-        init(onReady: @escaping () -> Void, onError: @escaping (String) -> Void) {
-            self.onReady = onReady
-            self.onError = onError
-        }
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            let url = action.request.url
-            let allowed = url?.scheme == "https" && url?.host == "ccsys.niu.edu.tw"
-            decisionHandler(allowed ? .allow : .cancel)
-            if !allowed { onError("校方登入導向了其他網站，請返回後重新查詢。") }
-        }
-        func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
-                     decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-            if response.response.mimeType == "application/pdf" {
-                decisionHandler(.cancel)
-                onReady()
-            } else { decisionHandler(.allow) }
-        }
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { report(error) }
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { report(error) }
-        private func report(_ error: Error) {
-            let code = error as NSError
-            guard code.domain != NSURLErrorDomain || code.code != NSURLErrorCancelled else { return }
-            onError(EnrollmentCertificateViewModel.message(for: error) + "，請返回後重試。")
-        }
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            onError("校方登入網頁已中斷，請返回後重試。")
-        }
-    }
 }
 
 private struct EnrollmentCertificatePDF: Transferable {

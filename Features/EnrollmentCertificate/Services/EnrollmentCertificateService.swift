@@ -342,14 +342,28 @@ final class EnrollmentRegistrationService: NSObject, WKNavigationDelegate {
 }
 
 /// A per-request ephemeral session keeps certificate bytes and cookies out of disk caches.
+///
+/// Since 2026-12 ccsys serves the certificate only to a session opened from the
+/// acade menu's one-time link: open 列印在學證明 with the acade session, then
+/// follow its `StudyProvedSso?GUID=` link through `Account/Sso` to the PDF.
 nonisolated final class EnrollmentPDFService: NSObject, URLSessionTaskDelegate, Sendable {
-    private let studentID: String
-    init(studentID: String) { self.studentID = studentID }
+    typealias AcadeEntry = @MainActor @Sendable () async throws -> URL
+
+    private let acadeEntry: AcadeEntry
+    private let configuration: @Sendable () -> URLSessionConfiguration
+
+    /// `acadeEntry` returns a fresh acade `Login.aspx?GUID=` link; it is used
+    /// only when the session from the registration query no longer works.
+    init(acadeEntry: @escaping AcadeEntry,
+         configuration: @escaping @Sendable () -> URLSessionConfiguration = { .ephemeral }) {
+        self.acadeEntry = acadeEntry
+        self.configuration = configuration
+    }
 
     @concurrent func load(cookies: [HTTPCookie]) async throws -> Data {
-        guard let url = EnrollmentEndpoint.certificate(studentID: studentID) else { throw EnrollmentError.invalidResponse }
-        let config = URLSessionConfiguration.ephemeral
+        let config = configuration()
         config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 45
         for cookie in cookies where Self.isCertificateCookieDomain(cookie.domain) {
@@ -358,10 +372,22 @@ nonisolated final class EnrollmentPDFService: NSObject, URLSessionTaskDelegate, 
         config.useDeviceUserAgent()
         let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+
+        // The registration query just signed acade in; only an expired session
+        // spends a new one-time GUID.
+        var link = try await certificateLink(session)
+        if link == nil {
+            let entry = try await acadeEntry()
+            guard EnrollmentEndpoint.allowsCertificateHop(entry) else { throw EnrollmentError.invalidResponse }
+            _ = try await page(entry, in: session)
+            link = try await certificateLink(session)
+        }
+        guard let link else { throw EnrollmentError.sessionExpired }
+
+        var request = URLRequest(url: link, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("application/pdf", forHTTPHeaderField: "Accept")
         let (bytes, response) = try await session.bytes(for: request)
-        try Self.validateResponse(response, studentID: studentID)
+        try Self.validateResponse(response)
         var data = Data()
         for try await byte in bytes {
             if data.count >= Self.sizeLimit { throw EnrollmentError.tooLarge }
@@ -372,24 +398,36 @@ nonisolated final class EnrollmentPDFService: NSObject, URLSessionTaskDelegate, 
         return data
     }
 
+    /// Nil when acade answers without the link, which is how an expired session looks.
+    private func certificateLink(_ session: URLSession) async throws -> URL? {
+        let (data, response) = try await page(EnrollmentEndpoint.printMenu, in: session)
+        guard let final = response.url, final.host?.lowercased() == "acade.niu.edu.tw" else { return nil }
+        // The response may be Big5; the link itself is ASCII.
+        return EnrollmentEndpoint.certificateLink(in: String(decoding: data.prefix(256 * 1024), as: UTF8.self))
+    }
+
+    private func page(_ url: URL, in session: URLSession) async throws -> (Data, URLResponse) {
+        let (data, response) = try await session.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+        guard let http = response as? HTTPURLResponse, http.url.map(EnrollmentEndpoint.allowsCertificateHop) == true
+        else { throw EnrollmentError.invalidResponse }
+        guard http.statusCode < 400 else { throw EnrollmentError.unavailable }
+        return (data, response)
+    }
+
     static let sizeLimit = 15 * 1024 * 1024
 
     static func isCertificateCookieDomain(_ domain: String) -> Bool {
-        ["ccsys.niu.edu.tw", ".ccsys.niu.edu.tw", ".niu.edu.tw"].contains(domain.lowercased())
+        ["acade.niu.edu.tw", ".acade.niu.edu.tw", "ccsys.niu.edu.tw", ".ccsys.niu.edu.tw", ".niu.edu.tw"]
+            .contains(domain.lowercased())
     }
 
-    static func validateResponse(_ response: URLResponse, studentID: String) throws {
-        guard let url = EnrollmentEndpoint.certificate(studentID: studentID) else { throw EnrollmentError.invalidResponse }
-        guard let http = response as? HTTPURLResponse else { throw EnrollmentError.invalidResponse }
-        if http.statusCode == 401 { throw EnrollmentError.sessionExpired }
-        if (300..<400).contains(http.statusCode) {
-            if let location = http.value(forHTTPHeaderField: "Location"),
-               let login = URL(string: location, relativeTo: url)?.absoluteURL,
-               EnrollmentEndpoint.isCertificateLogin(login) { throw EnrollmentError.sessionExpired }
-            throw EnrollmentError.invalidResponse
-        }
+    static func validateResponse(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse, let finalURL = http.url else { throw EnrollmentError.invalidResponse }
+        if http.statusCode == 401 || EnrollmentEndpoint.isCertificateLogin(finalURL) { throw EnrollmentError.sessionExpired }
+        // A redirect the delegate refused never reached an allowed school page.
+        if (300..<400).contains(http.statusCode) { throw EnrollmentError.invalidResponse }
         guard http.statusCode == 200 else { throw EnrollmentError.unavailable }
-        guard let finalURL = http.url, EnrollmentEndpoint.isCertificate(finalURL, studentID: studentID),
+        guard EnrollmentEndpoint.isCertificate(finalURL),
               http.mimeType?.lowercased() == "application/pdf" else { throw EnrollmentError.invalidResponse }
         guard response.expectedContentLength <= sizeLimit else { throw EnrollmentError.tooLarge }
     }
@@ -403,7 +441,16 @@ nonisolated final class EnrollmentPDFService: NSObject, URLSessionTaskDelegate, 
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
-        // Return authentication redirects to the ViewModel for visible MvcTeam login.
-        completionHandler(nil)
+        // Cookies and the one-time GUID stay on the two school hosts.
+        guard let url = request.url, EnrollmentEndpoint.allowsCertificateHop(url) else {
+            completionHandler(nil); return
+        }
+        completionHandler(request)
+    }
+
+    // ccsys 缺少交叉憑證時改用學校根憑證；其他連線照系統預設。
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        SchoolServerTrust.handle(challenge)
     }
 }
