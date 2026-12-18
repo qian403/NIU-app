@@ -11,8 +11,9 @@ struct LibraryCodeView: View {
     @State private var isLoading = false
     @State private var refreshID = 0
     @State private var displayedRequest: RequestIdentity?
-    @State private var service = LibraryCodeService()
+    @State private var handledRefreshID = 0
     @State private var isVisible = false
+    private let service = LibraryCodeService.shared
 
     private struct RequestIdentity: Equatable {
         let account: String
@@ -148,46 +149,62 @@ struct LibraryCodeView: View {
             errorMessage = LibraryCodeError.missingAccount.localizedDescription
             return
         }
-
+        // Only the 重新整理 button skips a code the portal would still show.
+        var reload = request.refreshID != handledRefreshID
+        handledRefreshID = request.refreshID
+        let other: LibraryCodeKind = request.kind == .entrance ? .borrowing : .entrance
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
 
         while !Task.isCancelled {
-            image = nil
-            updatedAt = nil
-            errorMessage = nil
-            isLoading = true
-            let requestStartedAt = Date()
-            do {
-                let newImage = try await service.image(for: request.kind, account: request.account)
-                try Task.checkCancellation()
-                guard requestIdentity == request else { return }
-                // A code issued just before midnight may finish downloading
-                // on the following day. Discard it and request today's code.
-                guard calendar.isDate(requestStartedAt, inSameDayAs: Date()) else {
-                    continue
+            if !reload, let code = service.cachedCode(for: request.kind, account: request.account) {
+                show(code)
+            } else {
+                // Keep the previous code on screen until its replacement arrives,
+                // unless it belongs to an earlier day.
+                if let updatedAt, !calendar.isDate(updatedAt, inSameDayAs: Date()) {
+                    image = nil
+                    self.updatedAt = nil
                 }
-                image = newImage
-                updatedAt = Date()
-            } catch {
-                guard !Task.isCancelled, requestIdentity == request else { return }
-                // Avoid displaying transport errors containing a credential-bearing URL.
-                errorMessage = (error as? LibraryCodeError)?.localizedDescription
-                    ?? "無法連線至圖書館，請檢查網路後重新整理。"
+                errorMessage = nil
+                isLoading = true
+                do {
+                    let code = try await service.code(for: request.kind, account: request.account, reload: reload)
+                    try Task.checkCancellation()
+                    guard requestIdentity == request else { return }
+                    show(code)
+                } catch {
+                    guard !Task.isCancelled, requestIdentity == request else { return }
+                    image = nil
+                    updatedAt = nil
+                    // Avoid displaying transport errors containing a credential-bearing URL.
+                    errorMessage = (error as? LibraryCodeError)?.localizedDescription
+                        ?? "無法連線至圖書館，請檢查網路後重新整理。"
+                }
+                isLoading = false
+                reload = false
             }
-            isLoading = false
+            if image != nil { service.prefetch(other, account: request.account) }
 
-            // The portal refreshes every 300 seconds; also discard the code at
+            // Wait until the portal would replace this code, and drop it at
             // midnight in Taiwan, regardless of the device's time zone.
             let now = Date()
             let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
-            let delay = min(300, max(0.1, midnight.timeIntervalSince(now)))
+            let remaining = updatedAt.map { LibraryCodeService.codeLifetime - now.timeIntervalSince($0) }
+                ?? LibraryCodeService.codeLifetime
+            let delay = min(max(1, remaining), max(0.1, midnight.timeIntervalSince(now)))
             do {
                 try await Task.sleep(for: .seconds(delay))
             } catch {
                 return
             }
         }
+    }
+
+    private func show(_ code: LibraryCodeService.Code) {
+        image = code.image
+        updatedAt = code.fetchedAt
+        errorMessage = nil
     }
 
     private func clearCode() {

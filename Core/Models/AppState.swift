@@ -89,6 +89,7 @@ final class AppState: ObservableObject {
         LoginRepository.shared.clearCredentials()
         SSOTokenRenewer.shared.cancel()
         SSOTokenStore.shared.clear()
+        LibraryCodeService.shared.reset()
         clearPersonalCaches()
         SSOSessionService.shared.disableAutoRefresh()
         MoodleSessionManager.shared.reset()
