@@ -29,6 +29,10 @@ MOODLE = "https://euni.niu.edu.tw"
 LEARNING = "https://ep.niu.edu.tw"
 POSTAL = "https://ccsys2.niu.edu.tw/GA/Postal/"
 CALENDAR = "https://academic.niu.edu.tw/p/412-1003-5555.php"
+# The menu's 學籍及畢審 → 註冊作業 → 列印在學證明. The school encrypts the target; it is
+# the same for every student and answers with a one-time ccsys StudyProvedSso link.
+ENROLLMENT_MENU = ACADE + "/NIU/MenuRedirect.aspx?url=7IKSdWb1hdMFsJ2aLrgQDK3IEVveZFCSYf%2fuA7j7%2bZCmsoWmYp85PtR%2bMKTs7JXYbDCB5aMZyri04%2bt1CbpEqq%2b2x4YOQRKD"
+STUDY_PROVED_SSO = re.compile(r"https://ccsys\.niu\.edu\.tw/MvcTeam/AcadeExport/StudyProvedSso\?GUID=[^'\"\s<>]+")
 
 BROWSER_FEATURES = {"login", "grade", "schedule", "library", "events", "enrollment", "leave", "graduation"}
 REQUEST_FEATURES = {"attendance", "learning", "postal", "mail", "calendar"}
@@ -304,18 +308,23 @@ def enrollment(args, page, account, password):
     acade_login(page, guid)
     frame = open_main(page, "/NIU/Application/ENR/ENR50/ENR5020_.aspx?progcd=ENR5020", "ENR5020_01.aspx")
     registration = frame_text(frame, 2500)
-    pdf_status = None
-    pdf_type = None
-    pdf_length = None
-    pdf_head = None
-    if mvc_login(page, account, password):
-        pdf_headers = {"User-Agent": UA, "Accept": "application/pdf", "Cookie": cookie_header(page.context, "niu.edu.tw")}
-        pdf_response = requests.get(CCSYS + "/MvcTeam/AcadeExport/StudyProved/" + account, headers=pdf_headers, timeout=30)
-        pdf_status = pdf_response.status_code
-        pdf_type = pdf_response.headers.get("content-type")
-        pdf_length = len(pdf_response.content)
-        pdf_head = list(pdf_response.content[:4])
-    return {"feature": "enrollment", "registration": registration, "pdf_status": pdf_status, "pdf_type": pdf_type, "pdf_length": pdf_length, "pdf_head": pdf_head}
+    # Since 2026-12 the page has neither the 學號 query field nor the print button.
+    controls = frame.evaluate("({query: !!document.getElementById('Q_STNO'), print: !!document.getElementById('GoToPrint'), grid: !!document.getElementById('DataGrid')})") if frame else None
+    result = {"feature": "enrollment", "registration": registration, "controls": controls}
+    # ccsys serves the certificate only to a session opened from the menu's one-time link.
+    # The acade session cookies stay in this browser context.
+    menu = page.context.request.get(ENROLLMENT_MENU, headers={"User-Agent": UA}, timeout=30000)
+    link = STUDY_PROVED_SSO.search(menu.text())
+    result["menu_status"] = menu.status
+    result["menu_link_found"] = bool(link)
+    if not link:
+        return result
+    pdf = page.context.request.get(link.group(0), headers={"User-Agent": UA, "Accept": "application/pdf"}, timeout=30000)
+    body = pdf.body()
+    # Path only: the one-time GUID and the student ID are never printed.
+    result.update({"pdf_status": pdf.status, "pdf_final_path": urllib.parse.urlsplit(pdf.url).path.rsplit("/", 1)[0],
+                   "pdf_type": pdf.headers.get("content-type"), "pdf_length": len(body), "pdf_head": list(body[:4])})
+    return result
 
 
 def leave(args, page, account, password):
