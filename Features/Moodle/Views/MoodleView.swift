@@ -7,14 +7,17 @@ struct MoodleView: View {
     @State private var upcomingNavigationOwner = UUID()
     @State private var upcomingExpanded: Bool
     @StateObject private var upcoming: MoodleUpcomingViewModel
+    @StateObject private var announcements: MoodleAllAnnouncementsViewModel
     private let detailRepositories: MoodleDetailRepositories?
 
     init(repository: (any MoodleCourseRepositoryProtocol)? = nil,
          detailRepositories: MoodleDetailRepositories? = nil, initialSemester: String? = nil,
          upcomingRepository: (any MoodleUpcomingRepositoryProtocol)? = nil,
+         announcementsRepository: (any MoodleAllAnnouncementsRepositoryProtocol)? = nil,
          clock: @escaping () -> Date = Date.init, initiallyExpandUpcoming: Bool = true) {
         _upcomingExpanded = State(initialValue: initiallyExpandUpcoming)
         _upcoming = StateObject(wrappedValue: MoodleUpcomingViewModel(repository: upcomingRepository, clock: clock))
+        _announcements = StateObject(wrappedValue: MoodleAllAnnouncementsViewModel(repository: announcementsRepository))
         _viewModel = StateObject(wrappedValue: MoodleViewModel(repository: repository, initialSemester: initialSemester))
         self.detailRepositories = detailRepositories
     }
@@ -26,6 +29,7 @@ struct MoodleView: View {
                     semesterSection
                     MoodleUpcomingSection(model: upcoming, submissionRepository: detailRepositories?.submission,
                                           isExpanded: $upcomingExpanded, navigationOwner: upcomingNavigationOwner)
+                    MoodleAnnouncementsEntry(model: announcements, postsRepository: detailRepositories?.posts)
                 }
                 if viewModel.isRefreshing && !viewModel.coursesBySemester.isEmpty {
                     Label("正在更新，顯示上次載入的資料", systemImage: "arrow.triangle.2.circlepath")
@@ -78,7 +82,17 @@ struct MoodleView: View {
         .navigationTitle("M 園區")
         .navigationBarTitleDisplayMode(.large)
         .task(id: "\(reloadRequest)-\(semesterRequest)") { await loadWithCredentials() }
-        .refreshable { await loadWithCredentials(force: true) }
+        .task(id: announcementCourseKey) {
+            guard viewModel.isAuthenticated, !viewModel.coursesBySemester.isEmpty else { return }
+            await announcements.loadIfNeeded(courses: viewModel.currentSemesterCourses)
+        }
+        .refreshable {
+            async let home: Void = loadWithCredentials(force: true)
+            if viewModel.isAuthenticated, !viewModel.coursesBySemester.isEmpty {
+                await announcements.load(courses: viewModel.currentSemesterCourses)
+            }
+            await home
+        }
         .modifier(MoodleUpcomingNavigation(model: upcoming, repository: detailRepositories?.submission, owner: upcomingNavigationOwner))
     }
 
@@ -87,6 +101,7 @@ struct MoodleView: View {
             Menu {
                 Picker("學期", selection: Binding(get: { viewModel.selectedSemester }, set: {
                     upcoming.invalidate()
+                    announcements.invalidate()
                     viewModel.selectedSemester = $0
                     semesterRequest += 1
                 })) {
@@ -112,6 +127,11 @@ struct MoodleView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Announcements follow the chosen semester's courses, loading beside 即將截止.
+    private var announcementCourseKey: String {
+        "\(viewModel.selectedSemester ?? "")|" + viewModel.currentSemesterCourses.map { String($0.id) }.joined(separator: ",")
     }
 
     private func retryButton(_ title: String) -> some View {

@@ -49,7 +49,7 @@ final class MoodleUIFixtureRepository: MoodleCourseRepositoryProtocol,
         if failsAnnouncements { failsAnnouncements = false; throw FixtureError.unavailable }
         return [
             MoodleDiscussion(id: 1, name: "課程公告", subject: "本週課程安排與分組專題繳交說明",
-                message: "各位同學好：本週將進行專題討論，請攜帶初步設計。這是離線合成資料，沒有真實學生資訊。",
+                message: "<p>各位同學好：本週將進行專題討論，請攜帶初步設計。</p><p>分組表：https://example.com/groups。<a href=\"https://example.com/guide.pdf\">專題說明</a>已上傳。</p><p>這是離線合成資料，沒有真實學生資訊。</p>",
                 timemodified: now, userfullname: "測試教師", created: now - 86400, numreplies: 1, pinned: true),
             MoodleDiscussion(id: 2, name: "上課提醒", subject: "教材與參考資料已更新",
                 message: "請於上課前閱讀第一章，並準備一個想在課堂討論的問題。",
@@ -257,6 +257,7 @@ struct MoodleUIFixtureRoot: View {
     private let screen: String
     private let upcomingRepository: MoodleUpcomingRepository
     @StateObject private var upcoming: MoodleUpcomingViewModel
+    @StateObject private var announcements: MoodleAllAnnouncementsViewModel
 
     init() {
         let arguments = ProcessInfo.processInfo.arguments
@@ -272,6 +273,11 @@ struct MoodleUIFixtureRoot: View {
             empty: screen == "home-upcoming-empty", failNext: screen == "home-upcoming-error")
         let upcomingRepository = MoodleUpcomingRepository(client: client)
         self.upcomingRepository = upcomingRepository
+        // Synthetic reads live in their own suite and start fresh each launch.
+        let readDefaults = UserDefaults(suiteName: "niu.fixture.moodle.announcements") ?? .standard
+        MoodleAnnouncementReadStore.clear(defaults: readDefaults)
+        _announcements = StateObject(wrappedValue: MoodleAllAnnouncementsViewModel(repository: repository,
+            makeStore: { MoodleAnnouncementReadStore(defaults: readDefaults) }))
         _upcoming = StateObject(wrappedValue: MoodleUpcomingViewModel(repository: upcomingRepository,
             clock: { MoodleUIFixtureUpcomingClient.referenceDate }))
     }
@@ -285,13 +291,18 @@ struct MoodleUIFixtureRoot: View {
             } else if screen == "assignment", let course = repository.courses.first,
                       let assignment = repository.assignments(courseId: course.id).first {
                 MoodleAssignmentView(assignment: assignment, repository: repository)
+            } else if screen == "announcement", let course = repository.courses.first {
+                MoodleUIFixtureDiscussionRoot(repository: repository, courseID: course.id)
+            } else if screen == "announcements" {
+                MoodleAllAnnouncementsView(model: announcements, postsRepository: repository)
+                    .task { await announcements.load(courses: repository.courses.filter { $0.semesterLabel == "115-1" }) }
             } else if screen == "upcoming" {
                 MoodleUpcomingListView(model: upcoming, submissionRepository: repository)
                     .task { await upcoming.load(courses: repository.courses.filter { $0.semesterLabel == "115-1" }) }
             } else {
                 MoodleView(repository: repository, detailRepositories: repository.details,
                            initialSemester: screen == "empty" ? "113-2" : nil,
-                           upcomingRepository: upcomingRepository, clock: { MoodleUIFixtureUpcomingClient.referenceDate },
+                           upcomingRepository: upcomingRepository, announcementsRepository: repository, clock: { MoodleUIFixtureUpcomingClient.referenceDate },
                            initiallyExpandUpcoming: !screen.hasSuffix("-collapsed"))
             }
         }
@@ -318,6 +329,47 @@ private struct MoodleUIFixtureCourseRoot: View {
         default:
             MoodleCourseDetailView(model: model)
         }
+    }
+}
+
+// Kept after the root so checks that compile the repository alone stay independent of it.
+extension MoodleUIFixtureRepository: MoodleAllAnnouncementsRepositoryProtocol {
+    private var fixtureNow: Int { Int(Date().timeIntervalSince1970) }
+    /// Course 1 is tracked by Moodle: one post unread there, one already read on the website.
+    func fetchAnnouncements(courses: [MoodleCourse]) async throws -> MoodleAnnouncementsDigest {
+        try Task.checkCancellation()
+        let subjects = ["期中考範圍與注意事項", "下週停課一次，改為線上錄影", "分組名單已公布", "第一週課程說明"]
+        let ages = [2 * 3600, 26 * 3600, 5 * 86400, 30 * 86400]
+        let items = courses.prefix(4).enumerated().flatMap { courseIndex, course in
+            subjects.indices.compactMap { index -> MoodleCourseAnnouncement? in
+                guard (index + courseIndex) % 2 == 0 || index == 0 else { return nil }
+                let time = fixtureNow - ages[index] - courseIndex * 3600
+                var discussion = MoodleDiscussion(id: course.id * 1000 + index * 10, name: subjects[index],
+                    subject: subjects[index],
+                    message: "<p>請同學留意：\(subjects[index])。詳見 <a href=\"https://example.com/notice\">說明頁</a>。</p>",
+                    timemodified: time, userfullname: "測試教師\(courseIndex + 1)", created: time,
+                    numreplies: 0, pinned: false)
+                discussion.discussion = course.id * 1000 + index
+                discussion.numunread = courseIndex == 0 ? (index == 0 ? 1 : 0) : nil
+                return MoodleCourseAnnouncement(discussion: discussion, courseID: course.id,
+                                                courseName: course.cleanName, tracked: courseIndex == 0)
+            }
+        }
+        return MoodleAnnouncementsDigest(items: MoodleAnnouncementRules.sorted(items), failedCourseIDs: [])
+    }
+    func markRead(_ item: MoodleCourseAnnouncement) async throws { try Task.checkCancellation() }
+}
+
+@MainActor
+private struct MoodleUIFixtureDiscussionRoot: View {
+    let repository: MoodleUIFixtureRepository
+    let courseID: Int
+    @State private var discussion: MoodleDiscussion?
+    var body: some View {
+        Group {
+            if let discussion { MoodleForumView(discussion: discussion, repository: repository) } else { ProgressView() }
+        }
+        .task { discussion = try? await repository.fetchAnnouncements(courseId: courseID).first }
     }
 }
 #endif

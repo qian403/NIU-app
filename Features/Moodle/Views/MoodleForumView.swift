@@ -38,10 +38,9 @@ struct MoodleForumView: View {
                 Divider()
 
                 // Always show the main discussion content first.
-                Text(discussion.plainMessage.isEmpty ? "（無內文）" : discussion.plainMessage)
+                MoodleLinkedTextView(html: discussion.message)
                     .font(.subheadline)
                     .foregroundColor(.secondary)
-                    .textSelection(.enabled)
                     .padding(Theme.Spacing.medium)
                 
                 if isLoading && posts.isEmpty {
@@ -63,6 +62,7 @@ struct MoodleForumView: View {
         }
         .background(Color(.systemBackground).ignoresSafeArea())
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .moodleLinkHandling()
         .navigationTitle("公告內容")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -72,7 +72,7 @@ struct MoodleForumView: View {
     
     private func loadPosts() async {
         do {
-            let fetchedPosts = try await repository.fetchPosts(discussionId: discussion.id)
+            let fetchedPosts = try await repository.fetchPosts(discussionId: discussion.discussionID)
             try Task.checkCancellation()
             // Some Moodle instances return the first post in both discussion + posts API.
             // Exclude it to avoid duplicated content in the detail view.
@@ -105,10 +105,9 @@ private struct PostView: View {
                     .foregroundColor(.secondary)
             }
             
-            Text(post.plainMessage)
+            MoodleLinkedTextView(html: post.message, placeholder: "")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
-                .textSelection(.enabled)
         }
         .padding(Theme.Spacing.medium)
     }

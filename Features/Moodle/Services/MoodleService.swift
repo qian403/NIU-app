@@ -103,6 +103,7 @@ final class MoodleService {
         calendarCapability.reset()
         NotificationCenter.default.post(name: .moodleSessionDidChange, object: self)
         clearSession(clearPersisted: true)
+        MoodleAnnouncementReadStore.clear()
     }
 
     private func restorePersistedSession() {
@@ -196,7 +197,16 @@ final class MoodleService {
             params: ["discussionid": "\(discussionId)"]
         )
     }
-    
+
+    /// Changes the school's read state; send only when the user opens the post.
+    /// Moodle 5.1 requires `discussionid` and rejects posts from another discussion.
+    func markPostsRead(discussionId: Int, postIds: [Int]) async throws {
+        guard !postIds.isEmpty else { return }
+        var params = ["discussionid": "\(discussionId)"]
+        for (index, id) in postIds.enumerated() { params["postids[\(index)]"] = "\(id)" }
+        _ = try await callAPIRawPOST(function: "mod_forum_mark_posts_read", params: params)
+    }
+
     func fetchAssignments(courseId: Int) async throws -> [MoodleAssignment] {
         let response: MoodleUpcomingAssignmentsResponse = try await callAPI(
             function: "mod_assign_get_assignments",

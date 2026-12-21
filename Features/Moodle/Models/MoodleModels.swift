@@ -264,6 +264,8 @@ struct MoodleForum: Codable, Identifiable {
     let name: String
     let type: String       // "news", "general", etc.
     let intro: String
+    /// Whether Moodle counts unread posts for this user in this forum.
+    var istracked: Bool? = nil
 }
 
 struct MoodleDiscussion: Codable, Identifiable {
@@ -276,6 +278,12 @@ struct MoodleDiscussion: Codable, Identifiable {
     let created: Int
     let numreplies: Int?
     let pinned: Bool?
+    /// `id` is the discussion's first post; this is the discussion itself.
+    var discussion: Int? = nil
+    /// Moodle's unread count; meaningful only when the forum is tracked.
+    var numunread: Int? = nil
+
+    var discussionID: Int { discussion ?? id }
     
     var timeModifiedDate: Date {
         Date(timeIntervalSince1970: TimeInterval(timemodified))

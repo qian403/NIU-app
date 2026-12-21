@@ -141,6 +141,11 @@
 		C0DEAF010000000000000003 /* Features/Moodle/Upcoming/MoodleUpcomingRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEAF020000000000000003 /* Features/Moodle/Upcoming/MoodleUpcomingRepository.swift */; };
 		C0DEAF010000000000000004 /* Features/Moodle/Upcoming/MoodleUpcomingViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEAF020000000000000004 /* Features/Moodle/Upcoming/MoodleUpcomingViewModel.swift */; };
 		C0DEAF010000000000000005 /* Features/Moodle/Upcoming/MoodleUpcomingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEAF020000000000000005 /* Features/Moodle/Upcoming/MoodleUpcomingViews.swift */; };
+		C0DEAB010000000000000001 /* Features/Moodle/Announcements/MoodleAnnouncementsModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEAB020000000000000001 /* Features/Moodle/Announcements/MoodleAnnouncementsModels.swift */; };
+		C0DEAB010000000000000002 /* Features/Moodle/Announcements/MoodleAllAnnouncementsRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEAB020000000000000002 /* Features/Moodle/Announcements/MoodleAllAnnouncementsRepository.swift */; };
+		C0DEAB010000000000000003 /* Features/Moodle/Announcements/MoodleAllAnnouncementsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEAB020000000000000003 /* Features/Moodle/Announcements/MoodleAllAnnouncementsViewModel.swift */; };
+		C0DEAB010000000000000004 /* Features/Moodle/Announcements/MoodleAllAnnouncementsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEAB020000000000000004 /* Features/Moodle/Announcements/MoodleAllAnnouncementsViews.swift */; };
+		C0DEAB010000000000000005 /* Features/Moodle/Announcements/MoodleLinkedText.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEAB020000000000000005 /* Features/Moodle/Announcements/MoodleLinkedText.swift */; };
 		C0DEB001C0DEB001C0DEB001 /* Features/Moodle/Questions/MoodleQuestionActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC001C0DEC001C0DEC001 /* Features/Moodle/Questions/MoodleQuestionActivity.swift */; };
 		C0DEB002C0DEB002C0DEB002 /* Features/Moodle/Questions/MoodleQuestionsRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC002C0DEC002C0DEC002 /* Features/Moodle/Questions/MoodleQuestionsRepository.swift */; };
 		C0DEB003C0DEB003C0DEB003 /* Features/Moodle/Questions/MoodleQuestionsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC003C0DEC003C0DEC003 /* Features/Moodle/Questions/MoodleQuestionsViewModel.swift */; };
@@ -407,6 +412,11 @@
 		C0DEAF020000000000000003 /* Features/Moodle/Upcoming/MoodleUpcomingRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Moodle/Upcoming/MoodleUpcomingRepository.swift; sourceTree = SOURCE_ROOT; };
 		C0DEAF020000000000000004 /* Features/Moodle/Upcoming/MoodleUpcomingViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Moodle/Upcoming/MoodleUpcomingViewModel.swift; sourceTree = SOURCE_ROOT; };
 		C0DEAF020000000000000005 /* Features/Moodle/Upcoming/MoodleUpcomingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Moodle/Upcoming/MoodleUpcomingViews.swift; sourceTree = SOURCE_ROOT; };
+		C0DEAB020000000000000001 /* Features/Moodle/Announcements/MoodleAnnouncementsModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Moodle/Announcements/MoodleAnnouncementsModels.swift; sourceTree = SOURCE_ROOT; };
+		C0DEAB020000000000000002 /* Features/Moodle/Announcements/MoodleAllAnnouncementsRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Moodle/Announcements/MoodleAllAnnouncementsRepository.swift; sourceTree = SOURCE_ROOT; };
+		C0DEAB020000000000000003 /* Features/Moodle/Announcements/MoodleAllAnnouncementsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Moodle/Announcements/MoodleAllAnnouncementsViewModel.swift; sourceTree = SOURCE_ROOT; };
+		C0DEAB020000000000000004 /* Features/Moodle/Announcements/MoodleAllAnnouncementsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Moodle/Announcements/MoodleAllAnnouncementsViews.swift; sourceTree = SOURCE_ROOT; };
+		C0DEAB020000000000000005 /* Features/Moodle/Announcements/MoodleLinkedText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Moodle/Announcements/MoodleLinkedText.swift; sourceTree = SOURCE_ROOT; };
 		C0DEC001C0DEC001C0DEC001 /* Features/Moodle/Questions/MoodleQuestionActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Moodle/Questions/MoodleQuestionActivity.swift; sourceTree = "<group>"; };
 		C0DEC002C0DEC002C0DEC002 /* Features/Moodle/Questions/MoodleQuestionsRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Moodle/Questions/MoodleQuestionsRepository.swift; sourceTree = "<group>"; };
 		C0DEC003C0DEC003C0DEC003 /* Features/Moodle/Questions/MoodleQuestionsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Moodle/Questions/MoodleQuestionsViewModel.swift; sourceTree = "<group>"; };
@@ -984,6 +994,11 @@
 				C0DEAF020000000000000003 /* Features/Moodle/Upcoming/MoodleUpcomingRepository.swift */,
 				C0DEAF020000000000000004 /* Features/Moodle/Upcoming/MoodleUpcomingViewModel.swift */,
 				C0DEAF020000000000000005 /* Features/Moodle/Upcoming/MoodleUpcomingViews.swift */,
+				C0DEAB020000000000000001 /* Features/Moodle/Announcements/MoodleAnnouncementsModels.swift */,
+				C0DEAB020000000000000002 /* Features/Moodle/Announcements/MoodleAllAnnouncementsRepository.swift */,
+				C0DEAB020000000000000003 /* Features/Moodle/Announcements/MoodleAllAnnouncementsViewModel.swift */,
+				C0DEAB020000000000000004 /* Features/Moodle/Announcements/MoodleAllAnnouncementsViews.swift */,
+				C0DEAB020000000000000005 /* Features/Moodle/Announcements/MoodleLinkedText.swift */,
 				C0DEAF020000000000000001 /* Features/Moodle/Fixtures/MoodleUIFixture.swift */,
 				CA4A22020000000000000008 /* Features/Mail/Native/ComposeView.swift */,
 				CA4A22020000000000000007 /* Features/Mail/Native/MessageDetailView.swift */,
@@ -1258,6 +1273,11 @@
 				C0DEAF010000000000000003 /* Features/Moodle/Upcoming/MoodleUpcomingRepository.swift in Sources */,
 				C0DEAF010000000000000004 /* Features/Moodle/Upcoming/MoodleUpcomingViewModel.swift in Sources */,
 				C0DEAF010000000000000005 /* Features/Moodle/Upcoming/MoodleUpcomingViews.swift in Sources */,
+				C0DEAB010000000000000001 /* Features/Moodle/Announcements/MoodleAnnouncementsModels.swift in Sources */,
+				C0DEAB010000000000000002 /* Features/Moodle/Announcements/MoodleAllAnnouncementsRepository.swift in Sources */,
+				C0DEAB010000000000000003 /* Features/Moodle/Announcements/MoodleAllAnnouncementsViewModel.swift in Sources */,
+				C0DEAB010000000000000004 /* Features/Moodle/Announcements/MoodleAllAnnouncementsViews.swift in Sources */,
+				C0DEAB010000000000000005 /* Features/Moodle/Announcements/MoodleLinkedText.swift in Sources */,
 				C0DEAF010000000000000001 /* Features/Moodle/Fixtures/MoodleUIFixture.swift in Sources */,
 				CA4A22010000000000000008 /* Features/Mail/Native/ComposeView.swift in Sources */,
 				CA4A22010000000000000007 /* Features/Mail/Native/MessageDetailView.swift in Sources */,
