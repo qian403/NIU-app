@@ -17,6 +17,16 @@ struct ReleaseNotes: Identifiable, Equatable {
 
     /// Newest first. Patch releases with nothing worth announcing need no entry.
     static let catalog: [ReleaseNotes] = [
+        ReleaseNotes(version: "1.10.0", items: [
+            Item(icon: "rosette", title: "獎助學金",
+                 detail: "在首頁查看學校公告的獎助學金，依受理狀態篩選；也能看自己的獎助學金申請、學雜費減免與就學貸款紀錄。"),
+            Item(icon: "parkingsign.circle.fill", title: "停車位申請",
+                 detail: "在小工具查看機車、汽車車位與申請進度，申請、續約與繳費單直接開啟學校停車系統；桌面小工具也能開啟。"),
+            Item(icon: "megaphone.fill", title: "所有課程公告",
+                 detail: "M 園區一次看所有課程的公告，可只看未讀；公告裡的連結可以點開，打開後會同步標為已讀。"),
+            Item(icon: "clock.badge.exclamationmark", title: "截止時間一看就懂",
+                 detail: "待繳作業寫出星期和幾點截止，旁邊標出還剩多久；逾期的作業分成「還能補交」和「已截止」。")
+        ]),
         ReleaseNotes(version: "1.9.2", items: [
             Item(icon: "doc.richtext", title: "修正在學證明",
                  detail: "配合學校系統更新，可以再次查詢註冊狀態並取得在學證明 PDF。"),
