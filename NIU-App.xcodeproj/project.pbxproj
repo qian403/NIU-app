@@ -108,6 +108,12 @@
 		C0DE90010000000000000002 /* Features/Postal/ViewModels/PostalQueryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE90020000000000000002 /* Features/Postal/ViewModels/PostalQueryViewModel.swift */; };
 		C0DE90010000000000000003 /* Features/Postal/Models/PostalModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE90020000000000000003 /* Features/Postal/Models/PostalModels.swift */; };
 		C0DE90010000000000000004 /* Features/Postal/Services/PostalService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE90020000000000000004 /* Features/Postal/Services/PostalService.swift */; };
+		C0DEF8010000000000000001 /* Features/Parking/Models/ParkingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEF8020000000000000001 /* Features/Parking/Models/ParkingModels.swift */; };
+		C0DEF8010000000000000002 /* Features/Parking/Services/ParkingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEF8020000000000000002 /* Features/Parking/Services/ParkingService.swift */; };
+		C0DEF8010000000000000003 /* Features/Parking/ViewModels/ParkingViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEF8020000000000000003 /* Features/Parking/ViewModels/ParkingViewModel.swift */; };
+		C0DEF8010000000000000004 /* Features/Parking/Views/ParkingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEF8020000000000000004 /* Features/Parking/Views/ParkingView.swift */; };
+		C0DEF8010000000000000005 /* Features/Parking/Views/ParkingWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEF8020000000000000005 /* Features/Parking/Views/ParkingWebView.swift */; };
+		C0DEF8010000000000000006 /* Features/Parking/Fixtures/ParkingFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEF8020000000000000006 /* Features/Parking/Fixtures/ParkingFixtures.swift */; };
 		C0DE91010000000000000001 /* Features/LunchPicker/Models/LunchPickerModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE91020000000000000001 /* Features/LunchPicker/Models/LunchPickerModels.swift */; };
 		C0DE91010000000000000002 /* Features/LunchPicker/ViewModels/LunchPickerViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE91020000000000000002 /* Features/LunchPicker/ViewModels/LunchPickerViewModel.swift */; };
 		C0DE91010000000000000003 /* Features/LunchPicker/Views/LunchPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE91020000000000000003 /* Features/LunchPicker/Views/LunchPickerView.swift */; };
@@ -368,6 +374,12 @@
 		C0DE90020000000000000002 /* Features/Postal/ViewModels/PostalQueryViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Postal/ViewModels/PostalQueryViewModel.swift; sourceTree = SOURCE_ROOT; };
 		C0DE90020000000000000003 /* Features/Postal/Models/PostalModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Postal/Models/PostalModels.swift; sourceTree = SOURCE_ROOT; };
 		C0DE90020000000000000004 /* Features/Postal/Services/PostalService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Postal/Services/PostalService.swift; sourceTree = SOURCE_ROOT; };
+		C0DEF8020000000000000001 /* Features/Parking/Models/ParkingModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Parking/Models/ParkingModels.swift; sourceTree = SOURCE_ROOT; };
+		C0DEF8020000000000000002 /* Features/Parking/Services/ParkingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Parking/Services/ParkingService.swift; sourceTree = SOURCE_ROOT; };
+		C0DEF8020000000000000003 /* Features/Parking/ViewModels/ParkingViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Parking/ViewModels/ParkingViewModel.swift; sourceTree = SOURCE_ROOT; };
+		C0DEF8020000000000000004 /* Features/Parking/Views/ParkingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Parking/Views/ParkingView.swift; sourceTree = SOURCE_ROOT; };
+		C0DEF8020000000000000005 /* Features/Parking/Views/ParkingWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Parking/Views/ParkingWebView.swift; sourceTree = SOURCE_ROOT; };
+		C0DEF8020000000000000006 /* Features/Parking/Fixtures/ParkingFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Parking/Fixtures/ParkingFixtures.swift; sourceTree = SOURCE_ROOT; };
 		C0DE91020000000000000001 /* Features/LunchPicker/Models/LunchPickerModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/LunchPicker/Models/LunchPickerModels.swift; sourceTree = SOURCE_ROOT; };
 		C0DE91020000000000000002 /* Features/LunchPicker/ViewModels/LunchPickerViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/LunchPicker/ViewModels/LunchPickerViewModel.swift; sourceTree = SOURCE_ROOT; };
 		C0DE91020000000000000003 /* Features/LunchPicker/Views/LunchPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/LunchPicker/Views/LunchPickerView.swift; sourceTree = SOURCE_ROOT; };
@@ -853,6 +865,12 @@
 				C0DE90020000000000000002 /* Features/Postal/ViewModels/PostalQueryViewModel.swift */,
 				C0DE90020000000000000003 /* Features/Postal/Models/PostalModels.swift */,
 				C0DE90020000000000000004 /* Features/Postal/Services/PostalService.swift */,
+				C0DEF8020000000000000001 /* Features/Parking/Models/ParkingModels.swift */,
+				C0DEF8020000000000000002 /* Features/Parking/Services/ParkingService.swift */,
+				C0DEF8020000000000000003 /* Features/Parking/ViewModels/ParkingViewModel.swift */,
+				C0DEF8020000000000000004 /* Features/Parking/Views/ParkingView.swift */,
+				C0DEF8020000000000000005 /* Features/Parking/Views/ParkingWebView.swift */,
+				C0DEF8020000000000000006 /* Features/Parking/Fixtures/ParkingFixtures.swift */,
 				C0DE91020000000000000001 /* Features/LunchPicker/Models/LunchPickerModels.swift */,
 				C0DE91020000000000000002 /* Features/LunchPicker/ViewModels/LunchPickerViewModel.swift */,
 				C0DE91020000000000000003 /* Features/LunchPicker/Views/LunchPickerView.swift */,
@@ -1382,6 +1400,12 @@
 				C0DE90010000000000000002 /* Features/Postal/ViewModels/PostalQueryViewModel.swift in Sources */,
 				C0DE90010000000000000003 /* Features/Postal/Models/PostalModels.swift in Sources */,
 				C0DE90010000000000000004 /* Features/Postal/Services/PostalService.swift in Sources */,
+				C0DEF8010000000000000001 /* Features/Parking/Models/ParkingModels.swift in Sources */,
+				C0DEF8010000000000000002 /* Features/Parking/Services/ParkingService.swift in Sources */,
+				C0DEF8010000000000000003 /* Features/Parking/ViewModels/ParkingViewModel.swift in Sources */,
+				C0DEF8010000000000000004 /* Features/Parking/Views/ParkingView.swift in Sources */,
+				C0DEF8010000000000000005 /* Features/Parking/Views/ParkingWebView.swift in Sources */,
+				C0DEF8010000000000000006 /* Features/Parking/Fixtures/ParkingFixtures.swift in Sources */,
 				C0DE91010000000000000001 /* Features/LunchPicker/Models/LunchPickerModels.swift in Sources */,
 				C0DE91010000000000000002 /* Features/LunchPicker/ViewModels/LunchPickerViewModel.swift in Sources */,
 				C0DE91010000000000000003 /* Features/LunchPicker/Views/LunchPickerView.swift in Sources */,

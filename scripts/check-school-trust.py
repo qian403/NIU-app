@@ -83,6 +83,7 @@ assert "SecTrustSetAnchorCertificatesOnly(trust, false)" in trust, "System roots
 delegate = "delegate: SchoolServerTrust.delegate"
 for path in ["Core/Services/SSOGUIDBridge.swift", "Core/Services/SSOTokenRenewer.swift",
              "Core/Services/ConnectionStatusService.swift",
+             "Features/Parking/Services/ParkingService.swift",
              "Features/Authentication/Services/SSOLoginWebView.swift"]:
     assert delegate in (root / path).read_text(), f"{path} must pass {delegate}"
 login = (root / "Features/Authentication/Services/SSOLoginWebView.swift").read_text()
@@ -101,7 +102,8 @@ for path in ["Features/Authentication/Services/SSOLoginWebView.swift",
              "Features/Moodle/Views/MoodleWebView.swift",
              "Features/GraduationThreshold/Services/GraduationThresholdWebManager.swift",
              "Features/EnrollmentCertificate/Services/EnrollmentCertificateService.swift",
-             "Features/EventRegistration/Services/EventRegistrationClient.swift"]:
+             "Features/EventRegistration/Services/EventRegistrationClient.swift",
+             "Features/Parking/Views/ParkingWebView.swift"]:
     source = (root / path).read_text()
     assert "respondTo challenge: URLAuthenticationChallenge" in source, f"{path} must answer server trust"
     assert "await SchoolServerTrust.respond(to: challenge)" in source, path

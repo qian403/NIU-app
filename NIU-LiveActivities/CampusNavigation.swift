@@ -10,6 +10,7 @@ enum CampusDestination: String, Hashable {
     case library
     case mail
     case moodle
+    case parking
 
     var url: URL { URL(string: "niuapp://\(rawValue)")! }
 
@@ -29,6 +30,7 @@ enum CampusDestination: String, Hashable {
         case "library": self = .library
         case "mail": self = .mail
         case "moodle": self = .moodle
+        case "parking": self = .parking
         default: return nil
         }
     }
@@ -62,16 +64,44 @@ final class CampusRouter: ObservableObject {
 enum CampusQuickAction: String, AppEnum {
     case attendance
     case library
+    case parking
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation { "校園快捷功能" }
     static var caseDisplayRepresentations: [Self: DisplayRepresentation] {
-        [.attendance: "快速點名", .library: "圖書館 QR Code"]
+        [.attendance: "快速點名", .library: "圖書館 QR Code", .parking: "停車位"]
     }
 
-    var destination: CampusDestination { self == .attendance ? .attendance : .library }
-    var title: String { self == .attendance ? "快速點名" : "圖書館 QR Code" }
-    var symbol: String { self == .attendance ? "qrcode.viewfinder" : "qrcode" }
-    var subtitle: String { self == .attendance ? "開啟相機掃描點名" : "開啟圖書館通行碼" }
+    var destination: CampusDestination {
+        switch self {
+        case .attendance: .attendance
+        case .library: .library
+        case .parking: .parking
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .attendance: "快速點名"
+        case .library: "圖書館 QR Code"
+        case .parking: "停車位"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .attendance: "qrcode.viewfinder"
+        case .library: "qrcode"
+        case .parking: "parkingsign.circle"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .attendance: "開啟相機掃描點名"
+        case .library: "開啟圖書館通行碼"
+        case .parking: "車位與申請進度"
+        }
+    }
 }
 
 /// Target membership must include the app so the foreground intent uses its router.

@@ -54,8 +54,7 @@ struct CampusQuickAccessView: View {
                 Label(entry.action.title, systemImage: entry.action.symbol)
             case .systemMedium:
                 HStack(spacing: 12) {
-                    actionLink(.attendance)
-                    actionLink(.library)
+                    ForEach(CampusQuickAction.allCases, id: \.self) { actionLink($0) }
                 }
             default:
                 actionTile(entry.action)
@@ -74,7 +73,7 @@ struct CampusQuickAccessView: View {
         VStack(alignment: .leading, spacing: 10) {
             Image(systemName: action.symbol)
                 .font(.system(size: 30, weight: .medium))
-                .foregroundStyle(action == .attendance ? Color.blue : Color.green)
+                .foregroundStyle(action.tint)
                 .widgetAccentable()
             Spacer(minLength: 0)
             Text(action.title)
@@ -92,6 +91,16 @@ struct CampusQuickAccessView: View {
     }
 }
 
+private extension CampusQuickAction {
+    var tint: Color {
+        switch self {
+        case .attendance: .blue
+        case .library: .green
+        case .parking: .indigo
+        }
+    }
+}
+
 struct CampusQuickAccessWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "NIU_CampusQuickAccess", intent: CampusQuickAccessConfiguration.self,
@@ -99,7 +108,7 @@ struct CampusQuickAccessWidget: Widget {
             CampusQuickAccessView(entry: entry)
         }
         .configurationDisplayName("NIU 校園快捷")
-        .description("快速開啟點名或圖書館 QR Code。中型同時顯示兩個入口；小型與鎖定畫面可選擇功能。")
+        .description("快速開啟點名、圖書館 QR Code 或停車位。中型同時顯示三個入口；小型與鎖定畫面可選擇功能。")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }

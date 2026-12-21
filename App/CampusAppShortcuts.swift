@@ -192,12 +192,12 @@ struct SearchPostalIntent: AppIntent {
 }
 
 enum CampusShortcutDestination: String, AppEnum {
-    case classSchedule, academicCalendar, attendance, library, mail, moodle
+    case classSchedule, academicCalendar, attendance, library, mail, moodle, parking
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation { "校園功能" }
     static var caseDisplayRepresentations: [Self: DisplayRepresentation] {
         [.classSchedule: "課表", .academicCalendar: "行事曆", .attendance: "快速點名",
-         .library: "圖書館 QR Code", .mail: "校園信箱", .moodle: "M 園區"]
+         .library: "圖書館 QR Code", .mail: "校園信箱", .moodle: "M 園區", .parking: "停車位申請"]
     }
 
     var destination: CampusDestination {
@@ -208,6 +208,7 @@ enum CampusShortcutDestination: String, AppEnum {
         case .library: .library
         case .mail: .mail
         case .moodle: .moodle
+        case .parking: .parking
         }
     }
 }

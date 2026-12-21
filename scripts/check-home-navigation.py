@@ -159,7 +159,8 @@ struct MoodleAttendanceScannerView: View {
 }
 '''
 for name in ["Settings", "Moodle", "ClassSchedule", "LibraryCode", "LibraryEquipment", "AcademicCalendar",
-             "EventRegistration", "GraduationThreshold", "EnrollmentCertificate", "PostalQuery", "LeaveRecords"]:
+             "EventRegistration", "GraduationThreshold", "EnrollmentCertificate", "PostalQuery", "LeaveRecords",
+             "Parking"]:
     source += f'struct {name}View: View {{ var body: some View {{ FixtureScreen(name: "{name}") }} }}\n'
 source += r'''
 struct NativeMailView: View {

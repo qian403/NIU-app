@@ -3,7 +3,7 @@ import SwiftUI
 private enum HomeDestination: Hashable {
     case settings, moodle, classSchedule, library, academicCalendar, attendance
     case eventRegistration, gradeHistory, graduationThreshold, mail, enrollmentCertificate, scholarships, postalQuery, libraryEquipment
-    case tools, leaveApplication, lunchPicker, campusMap, scheduleExchange, libraryCatalog
+    case tools, leaveApplication, lunchPicker, campusMap, scheduleExchange, libraryCatalog, parking
 
     init(_ destination: CampusDestination) {
         switch destination {
@@ -13,6 +13,7 @@ private enum HomeDestination: Hashable {
         case .library: self = .library
         case .mail: self = .mail
         case .moodle: self = .moodle
+        case .parking: self = .parking
         }
     }
 }
@@ -173,6 +174,7 @@ struct HomeView: View {
         case .lunchPicker: LunchPickerView()
         case .campusMap: CampusMapView()
         case .leaveApplication: LeaveRecordsView()
+        case .parking: ParkingView()
         }
     }
 
@@ -710,6 +712,13 @@ private struct HomeToolsView: View {
                     subtitle: "查詢收件與領取狀態",
                     color: .brown,
                     destination: .postalQuery
+                )
+                FeatureCard(
+                    icon: "parkingsign.circle.fill",
+                    title: "停車位申請",
+                    subtitle: "車位、申請與續約",
+                    color: .blue,
+                    destination: .parking
                 )
                 FeatureCard(
                     icon: "fork.knife",

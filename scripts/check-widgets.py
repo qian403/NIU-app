@@ -106,11 +106,11 @@ import Foundation
 
 @main struct CheckNavigation {
     @MainActor static func main() async throws {
-        for destination in [CampusDestination.classSchedule, .academicCalendar, .attendance, .library, .mail, .moodle] {
+        for destination in [CampusDestination.classSchedule, .academicCalendar, .attendance, .library, .mail, .moodle, .parking] {
             precondition(CampusDestination(url: destination.url) == destination)
         }
         let links: [(String, CampusDestination)] = [("schedule", .classSchedule), ("calendar", .academicCalendar),
-            ("attendance", .attendance), ("library", .library), ("mail", .mail), ("moodle", .moodle)]
+            ("attendance", .attendance), ("library", .library), ("mail", .mail), ("moodle", .moodle), ("parking", .parking)]
         for (path, destination) in links {
             for value in ["https://niu-life.app/open/\(path)", "https://NIU-LIFE.app/open/\(path)/",
                           "https://niu-life.app/open/\(path)?fbclid=ignored"] {
@@ -141,7 +141,14 @@ import Foundation
         precondition(router.pendingRequest?.destination == .attendance)
         _ = try await OpenCampusIntent(.library).perform()
         precondition(router.pendingRequest?.destination == .library)
-        print("PASS: destination allowlist, niu-life.app universal links, repeat requests, pending navigation, and both foreground intents")
+        _ = try await OpenCampusIntent(.parking).perform()
+        precondition(router.pendingRequest?.destination == .parking)
+        precondition(CampusQuickAction.allCases == [.attendance, .library, .parking], "Medium widget tiles in order")
+        precondition(CampusQuickAction.parking.destination.url.absoluteString == "niuapp://parking")
+        for value in ["niuapp://parking?guid=x", "niuapp://parking/apply"] {
+            precondition(CampusDestination(url: URL(string: value)!) == nil, "Widget links carry no parameters")
+        }
+        print("PASS: destination allowlist, niu-life.app universal links, repeat requests, pending navigation, and all three foreground intents, parking included")
     }
 }
 '''
