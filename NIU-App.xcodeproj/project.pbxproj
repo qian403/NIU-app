@@ -232,6 +232,12 @@
 		5C401A010000000000000004 /* Features/Scholarships/ViewModels/ScholarshipViewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401A020000000000000004 /* Features/Scholarships/ViewModels/ScholarshipViewModels.swift */; };
 		5C401A010000000000000005 /* Features/Scholarships/Views/ScholarshipViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401A020000000000000005 /* Features/Scholarships/Views/ScholarshipViews.swift */; };
 		5C401A010000000000000006 /* Features/Scholarships/Fixtures/ScholarshipUIFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401A020000000000000006 /* Features/Scholarships/Fixtures/ScholarshipUIFixture.swift */; };
+		5C401B010000000000000001 /* Features/CoursePlanner/Models/CoursePlannerModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401B020000000000000001 /* Features/CoursePlanner/Models/CoursePlannerModels.swift */; };
+		5C401B010000000000000002 /* Features/CoursePlanner/Services/CoursePlannerRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401B020000000000000002 /* Features/CoursePlanner/Services/CoursePlannerRepository.swift */; };
+		5C401B010000000000000003 /* Features/CoursePlanner/ViewModels/CoursePlannerViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401B020000000000000003 /* Features/CoursePlanner/ViewModels/CoursePlannerViewModel.swift */; };
+		5C401B010000000000000004 /* Features/CoursePlanner/Views/CoursePlannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401B020000000000000004 /* Features/CoursePlanner/Views/CoursePlannerView.swift */; };
+		5C401B010000000000000005 /* Features/CoursePlanner/Views/CoursePlannerScanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401B020000000000000005 /* Features/CoursePlanner/Views/CoursePlannerScanView.swift */; };
+		5C401B010000000000000006 /* Features/CoursePlanner/Fixtures/CoursePlannerUIFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401B020000000000000006 /* Features/CoursePlanner/Fixtures/CoursePlannerUIFixture.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -499,6 +505,12 @@
 		5C401A020000000000000004 /* Features/Scholarships/ViewModels/ScholarshipViewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Scholarships/ViewModels/ScholarshipViewModels.swift; sourceTree = "<group>"; };
 		5C401A020000000000000005 /* Features/Scholarships/Views/ScholarshipViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Scholarships/Views/ScholarshipViews.swift; sourceTree = "<group>"; };
 		5C401A020000000000000006 /* Features/Scholarships/Fixtures/ScholarshipUIFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Scholarships/Fixtures/ScholarshipUIFixture.swift; sourceTree = "<group>"; };
+		5C401B020000000000000001 /* Features/CoursePlanner/Models/CoursePlannerModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/CoursePlanner/Models/CoursePlannerModels.swift; sourceTree = "<group>"; };
+		5C401B020000000000000002 /* Features/CoursePlanner/Services/CoursePlannerRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/CoursePlanner/Services/CoursePlannerRepository.swift; sourceTree = "<group>"; };
+		5C401B020000000000000003 /* Features/CoursePlanner/ViewModels/CoursePlannerViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/CoursePlanner/ViewModels/CoursePlannerViewModel.swift; sourceTree = "<group>"; };
+		5C401B020000000000000004 /* Features/CoursePlanner/Views/CoursePlannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/CoursePlanner/Views/CoursePlannerView.swift; sourceTree = "<group>"; };
+		5C401B020000000000000005 /* Features/CoursePlanner/Views/CoursePlannerScanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/CoursePlanner/Views/CoursePlannerScanView.swift; sourceTree = "<group>"; };
+		5C401B020000000000000006 /* Features/CoursePlanner/Fixtures/CoursePlannerUIFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/CoursePlanner/Fixtures/CoursePlannerUIFixture.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -1025,6 +1037,12 @@
 				5C401A020000000000000004 /* Features/Scholarships/ViewModels/ScholarshipViewModels.swift */,
 				5C401A020000000000000005 /* Features/Scholarships/Views/ScholarshipViews.swift */,
 				5C401A020000000000000006 /* Features/Scholarships/Fixtures/ScholarshipUIFixture.swift */,
+				5C401B020000000000000001 /* Features/CoursePlanner/Models/CoursePlannerModels.swift */,
+				5C401B020000000000000002 /* Features/CoursePlanner/Services/CoursePlannerRepository.swift */,
+				5C401B020000000000000003 /* Features/CoursePlanner/ViewModels/CoursePlannerViewModel.swift */,
+				5C401B020000000000000004 /* Features/CoursePlanner/Views/CoursePlannerView.swift */,
+				5C401B020000000000000005 /* Features/CoursePlanner/Views/CoursePlannerScanView.swift */,
+				5C401B020000000000000006 /* Features/CoursePlanner/Fixtures/CoursePlannerUIFixture.swift */,
 				ABCD02000000000000000001 /* Core/Services/LiveActivityRemoteClient.swift */,
 				C05702000000000000000001 /* App/CampusAppShortcuts.swift */,
 				C05702000000000000000002 /* Core/Services/CampusShortcutService.swift */,
@@ -1467,6 +1485,12 @@
 				5C401A010000000000000004 /* Features/Scholarships/ViewModels/ScholarshipViewModels.swift in Sources */,
 				5C401A010000000000000005 /* Features/Scholarships/Views/ScholarshipViews.swift in Sources */,
 				5C401A010000000000000006 /* Features/Scholarships/Fixtures/ScholarshipUIFixture.swift in Sources */,
+				5C401B010000000000000001 /* Features/CoursePlanner/Models/CoursePlannerModels.swift in Sources */,
+				5C401B010000000000000002 /* Features/CoursePlanner/Services/CoursePlannerRepository.swift in Sources */,
+				5C401B010000000000000003 /* Features/CoursePlanner/ViewModels/CoursePlannerViewModel.swift in Sources */,
+				5C401B010000000000000004 /* Features/CoursePlanner/Views/CoursePlannerView.swift in Sources */,
+				5C401B010000000000000005 /* Features/CoursePlanner/Views/CoursePlannerScanView.swift in Sources */,
+				5C401B010000000000000006 /* Features/CoursePlanner/Fixtures/CoursePlannerUIFixture.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

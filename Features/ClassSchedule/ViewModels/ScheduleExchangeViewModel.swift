@@ -94,7 +94,8 @@ final class ScheduleExchangeViewModel: ObservableObject {
         }
     }
 
-    private static func qrImage(_ text: String) -> UIImage? {
+    /// Also used by 選課試排 for its share link.
+    static func qrImage(_ text: String) -> UIImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
         filter.correctionLevel = "M"
@@ -206,10 +207,10 @@ final class ScheduleExchangeViewModel: ObservableObject {
 
     // MARK: - Photo decoding
 
-    private enum PhotoError: Error, Equatable { case unreadable, tooLarge }
+    enum PhotoError: Error, Equatable { case unreadable, tooLarge }
 
     /// Downscales before detection so a huge image cannot exhaust memory.
-    nonisolated private static func detectCodes(in data: Data) throws -> [String] {
+    nonisolated static func detectCodes(in data: Data) throws -> [String] {
         guard data.count <= 40 * 1024 * 1024 else { throw PhotoError.tooLarge }
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
         else { throw PhotoError.unreadable }

@@ -428,7 +428,7 @@ private struct FriendScanPanel: View {
     }
 }
 
-private struct ViewfinderCorners: Shape {
+struct ViewfinderCorners: Shape {
     func path(in rect: CGRect) -> Path {
         let length = min(rect.width, rect.height) * 0.18
         var path = Path()
@@ -505,7 +505,8 @@ private struct ImportConfirmCard: View {
 
 /// VisionKit scanner limited to QR codes. Scanning stops whenever `isScanning` is false,
 /// so a code shown during a confirmation is detected afresh only after scanning resumes.
-private struct QRDataScanner: UIViewControllerRepresentable {
+/// Also used by 選課試排 to import a classmate's plan.
+struct QRDataScanner: UIViewControllerRepresentable {
     let isScanning: Bool
     let onCode: (String) -> Void
     let onError: (String) -> Void

@@ -82,6 +82,10 @@ struct RootView: View {
         .environmentObject(appState)
         .environmentObject(router)
         .onOpenURL { url in
+            if let share = PlannerShare(url: url) {
+                CoursePlannerInbox.shared.deliver(share)
+                return
+            }
             guard let destination = CampusDestination(url: url) ?? CampusDestination(universalLink: url) else { return }
             router.open(destination)
         }

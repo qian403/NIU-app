@@ -3,7 +3,7 @@ import SwiftUI
 private enum HomeDestination: Hashable {
     case settings, moodle, classSchedule, library, academicCalendar, attendance
     case eventRegistration, gradeHistory, graduationThreshold, mail, enrollmentCertificate, scholarships, postalQuery, libraryEquipment
-    case tools, leaveApplication, lunchPicker, campusMap, scheduleExchange, libraryCatalog, parking
+    case tools, leaveApplication, lunchPicker, campusMap, scheduleExchange, libraryCatalog, parking, coursePlanner
 
     init(_ destination: CampusDestination) {
         switch destination {
@@ -26,6 +26,7 @@ private struct HomeRoute: Hashable {
 struct HomeView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var router: CampusRouter
+    @ObservedObject private var plannerInbox = CoursePlannerInbox.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var scheduleViewModel = ClassScheduleViewModel()
@@ -134,6 +135,11 @@ struct HomeView: View {
             ])
             router.pendingRequest = nil
         }
+        .task(id: plannerInbox.pending?.id) {
+            // 試排分享連結：打開選課試排，由該畫面取走連結並詢問取代或合併。
+            guard let delivery = plannerInbox.pending else { return }
+            navigationPath = NavigationPath([HomeRoute(destination: .coursePlanner, requestID: delivery.id)])
+        }
         .onAppear {
             loadTodayCourses()
             if scheduleViewModel.loadState == .idle {
@@ -175,6 +181,7 @@ struct HomeView: View {
         case .campusMap: CampusMapView()
         case .leaveApplication: LeaveRecordsView()
         case .parking: ParkingView()
+        case .coursePlanner: CoursePlannerView()
         }
     }
 
@@ -645,6 +652,14 @@ struct HomeView: View {
                     subtitle: "收發郵件、回覆與附件",
                     color: .blue,
                     destination: .mail
+                )
+
+                FeatureCard(
+                    icon: "list.bullet.rectangle.portrait",
+                    title: "選課試排",
+                    subtitle: "下學期課程、衝堂與學分",
+                    color: .purple,
+                    destination: .coursePlanner
                 )
 
                 FeatureCard(
