@@ -48,7 +48,7 @@ final class MoodleUpcomingViewModel: ObservableObject {
     func preview(limit: Int = 5) -> [MoodleUpcomingItem] { Array(items.prefix(max(0, limit))) }
     var grouped: [(group: MoodleUpcomingGroup, items: [MoodleUpcomingItem])] {
         MoodleUpcomingGroup.allCases.compactMap { group in
-            let matching = items.filter { MoodleUpcomingRules.group(due: $0.dueDate, now: now) == group }
+            let matching = items.filter { MoodleUpcomingRules.group($0, now: now) == group }
             return matching.isEmpty ? nil : (group, matching)
         }
     }
@@ -121,7 +121,7 @@ final class MoodleUpcomingViewModel: ObservableObject {
                 try Task.checkCancellation()
                 guard let self, self.generation == request, revision == repository.sessionRevision else { return }
                 self.loadedCourseIDs = courses.map(\.id).sorted()
-                self.state = items.isEmpty ? .empty : .loaded(MoodleUpcomingRules.sorted(items))
+                self.state = items.isEmpty ? .empty : .loaded(MoodleUpcomingRules.sorted(items, now: date))
             } catch {
                 guard let self, self.generation == request, revision == repository.sessionRevision,
                       !Task.isCancelled, !(error is CancellationError) else { return }

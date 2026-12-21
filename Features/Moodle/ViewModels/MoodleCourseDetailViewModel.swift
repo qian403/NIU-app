@@ -178,8 +178,7 @@ final class MoodleCourseDetailViewModel: ObservableObject {
             return unknownSubmissionCount > 0 ? "狀態未知" : "無待繳"
         }
         guard let due = nextAssignment.dueDateValue else { return "未設定截止日" }
-        let text = MoodlePresentation.upcomingDeadline(due, now: now)
-        return due < now ? text : "\(text) 截止"
+        return MoodlePresentation.upcomingCountdown(due, now: now)
     }
 
     func hasLoaded(_ destination: Destination) -> Bool {

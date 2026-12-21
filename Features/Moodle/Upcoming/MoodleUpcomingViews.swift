@@ -11,9 +11,16 @@ struct MoodleUpcomingSection: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.small) {
             DisclosureGroup(isExpanded: $isExpanded) {
                 MoodleUpcomingContent(model: model, retry: { retry += 1 }) {
-                    ForEach(model.preview(limit: 5)) { item in
+                    let preview = model.preview(limit: 5)
+                    ForEach(Array(preview.enumerated()), id: \.element.id) { index, item in
+                        let group = MoodleUpcomingRules.group(item, now: model.now)
+                        if index == 0 || MoodleUpcomingRules.group(preview[index - 1], now: model.now) != group {
+                            MoodleUpcomingGroupHeader(group: group, compact: true)
+                                .padding(.top, index == 0 ? 0 : Theme.Spacing.small)
+                        } else {
+                            Divider()
+                        }
                         MoodleUpcomingRow(item: item, now: model.now, opening: model.openingID == item.id) { model.open(item, owner: navigationOwner) }
-                        if item.id != model.preview(limit: 5).last?.id { Divider() }
                     }
                     if model.items.count > 5 {
                         NavigationLink {
@@ -132,7 +139,7 @@ struct MoodleUpcomingListView: View {
                 MoodleUpcomingContent(model: model, retry: { retry += 1 }) {
                     ForEach(model.grouped, id: \.group) { section in
                         VStack(alignment: .leading, spacing: Theme.Spacing.small) {
-                            Text(section.group.rawValue).font(.headline).accessibilityAddTraits(.isHeader)
+                            MoodleUpcomingGroupHeader(group: section.group, compact: false)
                             ForEach(section.items) { item in
                                 MoodleUpcomingRow(item: item, now: model.now, opening: model.openingID == item.id) { model.open(item, owner: navigationOwner) }
                                 if item.id != section.items.last?.id { Divider() }
@@ -165,7 +172,7 @@ private struct MoodleUpcomingContent<Content: View>: View {
             ForEach(0..<3, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: 6) {
                     Text("作業名稱與繳交期限").font(.headline)
-                    Text("明天 18:00 · 課程名稱").font(.subheadline)
+                    Text("課程名稱 · 明天（二）18:00").font(.subheadline)
                 }
                 .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
                 .redacted(reason: .placeholder)
@@ -199,6 +206,19 @@ private struct MoodleUpcomingContent<Content: View>: View {
     }
 }
 
+struct MoodleUpcomingGroupHeader: View {
+    let group: MoodleUpcomingGroup
+    let compact: Bool
+
+    var body: some View {
+        Text(group.rawValue)
+            .font(compact ? .footnote.weight(.semibold) : .headline)
+            .foregroundStyle(group == .late ? Color.red : (compact ? Color.secondary : Color.primary))
+            .accessibilityLabel(group.accessibilityName)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 struct MoodleUpcomingRow: View {
     let item: MoodleUpcomingItem
     let now: Date
@@ -207,43 +227,67 @@ struct MoodleUpcomingRow: View {
     var showsCourseName = true
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var group: MoodleUpcomingGroup { MoodleUpcomingRules.group(due: item.dueDate, now: now) }
-    private var urgent: Bool { group == .overdue || group == .today }
-    private var metadataLayout: AnyLayout {
-        // 同一字級採用同一版面，不因個別作業或課程名稱長度改變截止提示位置。
-        dynamicTypeSize > .large
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 4))
-    }
-    private var deadline: some View {
-        Label {
-            Text(MoodlePresentation.upcomingDeadline(item.dueDate, now: now))
-        } icon: {
-            Image(systemName: group == .overdue ? "exclamationmark.circle" : "clock")
+    private var group: MoodleUpcomingGroup { MoodleUpcomingRules.group(item, now: now) }
+    private var badgeColor: Color {
+        switch group {
+        case .late, .closed: .red
+        default: item.dueDate.timeIntervalSince(now) < 86400 ? .orange : .secondary
         }
-        .font(.subheadline)
-        .foregroundStyle(urgent ? (group == .overdue ? Color.red : Color.orange) : Color.secondary)
-        .lineLimit(nil)
-        .fixedSize(horizontal: false, vertical: true)
-        .layoutPriority(1)
+    }
+    private var badgeText: String {
+        group == .closed ? "已截止" : MoodlePresentation.upcomingCountdown(item.dueDate, now: now)
+    }
+    private var layout: AnyLayout {
+        // 同一字級採用同一版面，不因個別作業或課程名稱長度改變倒數位置。
+        dynamicTypeSize > .large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Spacing.small))
+    }
+    /// Course first, then when it is due; a long course name truncates, never the time.
+    @ViewBuilder private var subtitle: some View {
+        let when = Text(MoodlePresentation.upcomingWhen(item.dueDate, now: now)).fixedSize().layoutPriority(1)
+        if !showsCourseName {
+            when
+        } else if dynamicTypeSize > .large {
+            Text(item.courseName)
+            when
+        } else {
+            HStack(spacing: 4) {
+                Text(item.courseName).lineLimit(1)
+                Text("·")
+                when
+            }
+        }
+    }
+    private var accessibilityText: String {
+        var parts = [item.name]
+        if showsCourseName { parts.append(item.courseName) }
+        parts.append("截止：\(MoodlePresentation.upcomingWhen(item.dueDate, now: now, accessibility: true))")
+        switch group {
+        case .closed: parts.append(group.accessibilityName)
+        case .late: parts += [MoodlePresentation.upcomingCountdown(item.dueDate, now: now), "還能補交"]
+        default: parts.append(MoodlePresentation.upcomingCountdown(item.dueDate, now: now))
+        }
+        return parts.joined(separator: "，")
     }
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(item.name).font(.headline).lineLimit(2)
-                metadataLayout {
-                    deadline
-                    if showsCourseName {
-                        if dynamicTypeSize <= .large {
-                            Text("·").foregroundStyle(.secondary)
-                        }
-                        Text(item.courseName)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
+            layout {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.name).font(.headline).lineLimit(2)
+                    subtitle
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    if opening { Text("正在開啟…").font(.caption).foregroundStyle(.secondary) }
                 }
-                .font(.subheadline)
-                if opening { Text("正在開啟…").font(.caption).foregroundStyle(.secondary) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(badgeText)
+                    .font(.footnote.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(badgeColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(badgeColor.opacity(0.12), in: Capsule())
+                    .fixedSize()
             }
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -252,7 +296,7 @@ struct MoodleUpcomingRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(item.name)，\(showsCourseName ? item.courseName + "，" : "")截止：\(MoodlePresentation.upcomingDeadline(item.dueDate, now: now, accessibility: true))")
+        .accessibilityLabel(accessibilityText)
         .accessibilityHint(opening ? "正在開啟作業" : "開啟作業詳情")
     }
 }

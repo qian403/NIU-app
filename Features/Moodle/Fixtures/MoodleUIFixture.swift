@@ -194,13 +194,16 @@ final class MoodleUIFixtureUpcomingClient: MoodleUpcomingAPIClientProtocol {
     var assignments: [MoodleAssignment] {
         if empty { return [] }
         let start = MoodleUpcomingRules.calendar.startOfDay(for: Self.referenceDate)
-        return [-2, 0, 1, 3, 5, 8, 10].enumerated().map { index, day in
-            let due = start.addingTimeInterval(Double(day * 86400 + (index == 1 ? 23 * 3600 + 59 * 60 : 18 * 3600)))
+        // Index 0 is late but still accepted; index 7 has passed its cut-off; index 2 is due at midnight.
+        return [-2, 0, 1, 3, 5, 8, 10, -4].enumerated().map { index, day in
+            let time = index == 1 ? 23 * 3600 + 59 * 60 : index == 2 ? 24 * 3600 : 18 * 3600
+            let due = start.addingTimeInterval(Double(day * 86400 + time))
+            let cutoff = index == 0 ? due.addingTimeInterval(5 * 86400) : index == 7 ? due.addingTimeInterval(86400) : nil
             return MoodleAssignment(id: 800 + index, cmid: 1800 + index, course: index % 5 + 1,
-                name: index == 3 ? "跨領域人工智慧與永續智慧城市系統設計實務：期中專題計畫書、系統架構與使用者研究成果報告" : ["課堂練習補交", "問題分析與設計", "資料結構練習", "專題計畫書", "資料庫設計", "行動應用程式實作", "資訊安全案例分析"][index],
+                name: index == 3 ? "跨領域人工智慧與永續智慧城市系統設計實務：期中專題計畫書、系統架構與使用者研究成果報告" : ["課堂練習補交", "問題分析與設計", "資料結構練習", "專題計畫書", "資料庫設計", "行動應用程式實作", "資訊安全案例分析", "實驗報告"][index],
                 intro: "離線合成作業，可測試瀏覽與繳交後重新整理。", duedate: Int(due.timeIntervalSince1970),
                 allowsubmissionsfromdate: Int(start.timeIntervalSince1970) - 7 * 86400, grade: 100,
-                timemodified: Int(start.timeIntervalSince1970))
+                timemodified: Int(start.timeIntervalSince1970), cutoffdate: cutoff.map { Int($0.timeIntervalSince1970) } ?? 0)
         }
     }
     private func check() throws {

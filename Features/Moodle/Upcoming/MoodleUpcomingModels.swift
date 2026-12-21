@@ -76,11 +76,24 @@ struct MoodleUpcomingItem: Identifiable, Equatable {
     let courseName: String
     let dueDate: Date
     var courseModuleID: Int? = nil
+    /// When late work stops being accepted; nil when it never does or is unknown.
+    var cutoffDate: Date? = nil
     var id: Int { assignmentID }
 }
 
+/// Declaration order is display order: work that can still be handed in first,
+/// closed work last as a record.
 enum MoodleUpcomingGroup: String, CaseIterable {
-    case overdue = "已逾期", today = "今天", thisWeek = "本週", later = "之後"
+    case late = "逾期・還能補交", today = "今天", tomorrow = "明天", thisWeek = "本週", later = "之後"
+    case closed = "已截止・無法繳交"
+
+    var accessibilityName: String {
+        switch self {
+        case .late: "逾期，還能補交"
+        case .closed: "已截止，無法繳交"
+        default: rawValue
+        }
+    }
 }
 
 enum MoodleUpcomingRules {
@@ -97,10 +110,17 @@ enum MoodleUpcomingRules {
         now.addingTimeInterval(-7 * 86400)...now.addingTimeInterval(14 * 86400)
     }
 
-    static func group(due: Date, now: Date) -> MoodleUpcomingGroup {
-        if due < now { return .overdue }
-        if calendar.isDate(due, inSameDayAs: now) { return .today }
-        if let week = calendar.dateInterval(of: .weekOfYear, for: now), due < week.end { return .thisWeek }
+    static func group(due: Date, now: Date, cutoff: Date? = nil) -> MoodleUpcomingGroup {
+        if due < now {
+            if let cutoff, cutoff <= now { return .closed }
+            return .late
+        }
+        // Midnight belongs to the day before, matching its 24:00 label.
+        let day = due.addingTimeInterval(-1)
+        if calendar.isDate(day, inSameDayAs: now) { return .today }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(day, inSameDayAs: tomorrow) { return .tomorrow }
+        if let week = calendar.dateInterval(of: .weekOfYear, for: now), day < week.end { return .thisWeek }
         return .later
     }
 
@@ -120,11 +140,21 @@ enum MoodleUpcomingRules {
                 courseModuleID: event.courseModuleID)
             if items[assignmentID].map({ due < $0.dueDate }) ?? true { items[assignmentID] = item }
         }
-        return sorted(Array(items.values))
+        return sorted(Array(items.values), now: now)
     }
 
-    static func sorted(_ items: [MoodleUpcomingItem]) -> [MoodleUpcomingItem] {
-        items.sorted { $0.dueDate == $1.dueDate ? $0.id < $1.id : $0.dueDate < $1.dueDate }
+    static func group(_ item: MoodleUpcomingItem, now: Date) -> MoodleUpcomingGroup {
+        group(due: item.dueDate, now: now, cutoff: item.cutoffDate)
+    }
+
+    /// Group order first, so closed work never sits between open deadlines.
+    static func sorted(_ items: [MoodleUpcomingItem], now: Date) -> [MoodleUpcomingItem] {
+        let order = Dictionary(uniqueKeysWithValues: MoodleUpcomingGroup.allCases.enumerated().map { ($1, $0) })
+        return items.sorted {
+            let lhs = order[group($0, now: now)] ?? 0, rhs = order[group($1, now: now)] ?? 0
+            if lhs != rhs { return lhs < rhs }
+            return $0.dueDate == $1.dueDate ? $0.id < $1.id : $0.dueDate < $1.dueDate
+        }
     }
 
     static func isSubmitted(_ status: MoodleSubmissionStatus) throws -> Bool {
@@ -138,26 +168,44 @@ enum MoodleUpcomingRules {
 }
 
 extension MoodlePresentation {
-    static func upcomingDeadline(_ due: Date, now: Date, accessibility: Bool = false) -> String {
+    /// The day and time it is due, such as 明天（四）23:59. Midnight reads as 24:00 of the
+    /// day before, which is the day students mean.
+    static func upcomingWhen(_ due: Date, now: Date, accessibility: Bool = false) -> String {
         let calendar = MoodleUpcomingRules.calendar
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: due)).day ?? 0
+        var day = calendar.startOfDay(for: due)
+        let midnight = day == due
+        if midnight { day = calendar.date(byAdding: .day, value: -1, to: day) ?? day }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: day).day ?? 0
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_TW")
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
         formatter.dateFormat = accessibility ? "ah:mm" : "HH:mm"
-        let time = formatter.string(from: due)
-        if due < now {
-            if days == 0 { return "已逾期・今天 \(time)" }
-            return accessibility ? "已逾期 \(-days) 天，\(time)" : "已逾期 \(-days) 天"
+        let time = midnight ? "24:00" : formatter.string(from: due)
+        formatter.dateFormat = accessibility ? "EEEE" : "EEEEE"
+        let weekday = formatter.string(from: day)
+        formatter.dateFormat = accessibility ? "M月d日" : "M/d"
+        let label: String
+        switch days {
+        case 0: label = "今天"
+        case 1: label = accessibility ? "明天 \(weekday)" : "明天（\(weekday)）"
+        case -1: label = accessibility ? "昨天 \(weekday)" : "昨天（\(weekday)）"
+        default: label = accessibility ? "\(formatter.string(from: day)) \(weekday)" : "\(formatter.string(from: day))（\(weekday)）"
         }
-        if days == 0 { return "今天 \(time)" }
-        if days == 1 { return "明天 \(time)" }
-        if accessibility {
-            formatter.dateFormat = "M月d日 EEEE ah:mm"
-            return formatter.string(from: due)
-        }
-        return "\(days) 天後"
+        // A full-width bracket already sets the time apart.
+        return label.hasSuffix("）") ? label + time : "\(label) \(time)"
+    }
+
+    /// How long is left, or how late it is: 剩 47 小時, 已逾期 5 天.
+    static func upcomingCountdown(_ due: Date, now: Date) -> String {
+        let span = abs(due.timeIntervalSince(now))
+        let minutes = Int(span / 60), hours = Int(span / 3600)
+        let amount = hours < 1 ? "\(max(minutes, 1)) 分鐘" : hours < 48 ? "\(hours) 小時" : "\(Int(span / 86400)) 天"
+        return due < now ? "已逾期 \(amount)" : "剩 \(amount)"
+    }
+
+    static func upcomingDeadline(_ due: Date, now: Date, accessibility: Bool = false) -> String {
+        "\(upcomingWhen(due, now: now, accessibility: accessibility))\(accessibility ? "，" : " · ")\(upcomingCountdown(due, now: now))"
     }
 }
 

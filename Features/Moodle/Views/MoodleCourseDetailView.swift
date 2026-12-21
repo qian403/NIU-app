@@ -161,7 +161,8 @@ struct MoodleCourseDetailView: View {
     @ViewBuilder private func pendingRow(_ assignment: MoodleAssignment, now: Date) -> some View {
         if let due = assignment.dueDateValue {
             MoodleUpcomingRow(item: MoodleUpcomingItem(assignmentID: assignment.id, courseID: course.id,
-                name: assignment.name, courseName: course.cleanName, dueDate: due), now: now,
+                name: assignment.name, courseName: course.cleanName, dueDate: due,
+                cutoffDate: assignment.cutoffDateValue), now: now,
                 opening: false, action: { selectedAssignment = assignment }, showsCourseName: false)
         } else {
             Button { selectedAssignment = assignment } label: {

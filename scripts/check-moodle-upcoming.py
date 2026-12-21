@@ -143,17 +143,48 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         do { _ = try MoodleUpcomingRules.calendarItems([missing], courses: courses, now: now); fatalError("Missing action became empty") } catch MoodleUpcomingError.incompleteResponse {}
         print("PASS: Codable/unknown fields, assign/actionable/course filtering, deduplication and inclusive 7/14-day window")
 
-        precondition(MoodleUpcomingRules.group(due: date("2026-10-05T11:59:59+08:00"), now: now) == .overdue)
-        precondition(MoodleUpcomingRules.group(due: now, now: now) == .today)
+        precondition(MoodleUpcomingRules.group(due: date("2026-10-05T11:59:59+08:00"), now: now) == .late)
+        precondition(MoodleUpcomingRules.group(due: now.addingTimeInterval(1), now: now) == .today)
+        precondition(MoodleUpcomingRules.group(due: date("2026-10-06T09:00:00+08:00"), now: now) == .tomorrow)
         precondition(MoodleUpcomingRules.group(due: date("2026-10-11T23:59:59+08:00"), now: now) == .thisWeek)
-        precondition(MoodleUpcomingRules.group(due: date("2026-10-12T00:00:00+08:00"), now: now) == .later)
+        precondition(MoodleUpcomingRules.group(due: date("2026-10-12T00:00:01+08:00"), now: now) == .later)
         let sunday = date("2026-10-04T23:59:59+08:00")
-        precondition(MoodleUpcomingRules.group(due: date("2026-10-05T00:00:00+08:00"), now: sunday) == .later)
-        let deadlineCases = [("2026-10-05T23:59:00+08:00", "今天 23:59"), ("2026-10-06T18:00:00+08:00", "明天 18:00"), ("2026-10-08T18:00:00+08:00", "3 天後"), ("2026-10-03T18:00:00+08:00", "已逾期 2 天"), ("2026-10-05T11:00:00+08:00", "已逾期・今天 11:00")]
-        for (value, text) in deadlineCases { precondition(MoodlePresentation.upcomingDeadline(date(value), now: now) == text) }
-        precondition(MoodlePresentation.upcomingDeadline(date("2026-10-06T18:00:00+08:00"), now: now, accessibility: true) == "明天 下午6:00")
-        precondition(MoodlePresentation.upcomingDeadline(date("2026-10-05T00:00:00+08:00"), now: sunday) == "明天 00:00")
-        print("PASS: Asia/Taipei midnight, Monday week boundary, exact deadline and zh_TW visual/VoiceOver text (process TZ=UTC)")
+        precondition(MoodleUpcomingRules.group(due: date("2026-10-05T00:01:00+08:00"), now: sunday) == .tomorrow)
+        precondition(MoodleUpcomingRules.group(due: date("2026-10-06T00:00:00+08:00"), now: sunday) == .tomorrow)
+        precondition(MoodleUpcomingRules.group(due: date("2026-10-12T00:00:00+08:00"), now: now) == .thisWeek)
+        // Late work is open until its cut-off; at the cut-off it is closed.
+        let lateDue = date("2026-10-03T23:59:00+08:00")
+        precondition(MoodleUpcomingRules.group(due: lateDue, now: now, cutoff: date("2026-10-06T00:00:00+08:00")) == .late)
+        precondition(MoodleUpcomingRules.group(due: lateDue, now: now, cutoff: now) == .closed)
+        precondition(MoodleUpcomingRules.group(due: lateDue, now: now, cutoff: nil) == .late)
+        let order = MoodleUpcomingRules.sorted([
+            MoodleUpcomingItem(assignmentID: 1, courseID: 1, name: "", courseName: "", dueDate: date("2026-10-02T18:00:00+08:00"), cutoffDate: date("2026-10-04T00:00:00+08:00")),
+            MoodleUpcomingItem(assignmentID: 2, courseID: 1, name: "", courseName: "", dueDate: date("2026-10-07T18:00:00+08:00")),
+            MoodleUpcomingItem(assignmentID: 3, courseID: 1, name: "", courseName: "", dueDate: lateDue),
+            MoodleUpcomingItem(assignmentID: 4, courseID: 1, name: "", courseName: "", dueDate: date("2026-10-05T18:00:00+08:00")),
+        ], now: now)
+        precondition(order.map(\.id) == [3, 4, 2, 1], "Closed work sorts last, late work first")
+        let whenCases = [("2026-10-05T23:59:00+08:00", "今天 23:59"), ("2026-10-06T09:05:00+08:00", "明天（二）09:05"),
+                         ("2026-10-12T09:00:00+08:00", "10/12（一）09:00"), ("2026-10-04T08:00:00+08:00", "昨天（日）08:00"),
+                         ("2026-10-06T00:00:00+08:00", "今天 24:00"), ("2026-10-07T00:00:00+08:00", "明天（二）24:00"),
+                         ("2026-10-15T00:00:00+08:00", "10/14（三）24:00")]
+        for (value, text) in whenCases {
+            let actual = MoodlePresentation.upcomingWhen(date(value), now: now)
+            precondition(actual == text, "\(value): \(actual)")
+        }
+        let countdownCases = [("2026-10-05T12:30:00+08:00", "剩 30 分鐘"), ("2026-10-05T12:00:20+08:00", "剩 1 分鐘"),
+                              ("2026-10-07T11:00:00+08:00", "剩 47 小時"), ("2026-10-17T12:00:00+08:00", "剩 12 天"),
+                              ("2026-10-05T09:00:00+08:00", "已逾期 3 小時"), ("2026-09-30T12:00:00+08:00", "已逾期 5 天")]
+        for (value, text) in countdownCases {
+            let actual = MoodlePresentation.upcomingCountdown(date(value), now: now)
+            precondition(actual == text, "\(value): \(actual)")
+        }
+        precondition(MoodlePresentation.upcomingDeadline(date("2026-10-06T23:59:00+08:00"), now: now) == "明天（二）23:59 · 剩 35 小時")
+        let spoken = MoodlePresentation.upcomingWhen(date("2026-10-06T18:00:00+08:00"), now: now, accessibility: true)
+        precondition(spoken == "明天 星期二 下午6:00", spoken)
+        let spokenDate = MoodlePresentation.upcomingWhen(date("2026-10-15T00:00:00+08:00"), now: now, accessibility: true)
+        precondition(spokenDate == "10月14日 星期三 24:00", spokenDate)
+        print("PASS: Asia/Taipei midnight as 24:00, Monday week, tomorrow, cut-off grouping/order, weekday/time and countdown text (process TZ=UTC)")
 
         let client = Client()
         client.pages = [.init(events: [try event(1)], lastid: 1), .init(events: [try event(5)], lastid: 5), .init(events: [], lastid: nil)]
@@ -278,9 +309,10 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         fallbackClient.submitted = [801, 802]
         let fallbackRepo = MoodleUpcomingRepository(client: fallbackClient)
         let pending = try await fallbackRepo.fetchUpcoming(courses: courses, now: now)
-        precondition(pending.count == 5 && !pending.contains(where: { [801, 802].contains($0.id) }))
+        precondition(pending.count == 6 && !pending.contains(where: { [801, 802].contains($0.id) }))
+        precondition(pending.first?.id == 800 && pending.last?.id == 807, "Fallback keeps cut-offs: late first, closed last")
         precondition(fallbackClient.peak == 4 && fallbackClient.requestedCourses == courses.map(\.id))
-        precondition(Set(fallbackClient.statusIDs) == Set(800...806))
+        precondition(Set(fallbackClient.statusIDs) == Set(800...807))
         _ = try await fallbackRepo.fetchUpcoming(courses: courses, now: now)
         precondition(fallbackClient.calendarCalls == 1)
         fallbackClient.statusError = URLError(.notConnectedToInternet)
@@ -507,9 +539,10 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
             let fixtureRepo = MoodleUpcomingRepository(client: fixtureClient)
             let fixtureModel = MoodleUpcomingViewModel(repository: fixtureRepo, clock: { now })
             await fixtureModel.load(courses: courses)
-            precondition(fixtureModel.items.count == 7 && fixtureModel.preview().count == 5)
-            precondition(fixtureModel.grouped.map { $0.items.count } == [1, 1, 3, 2])
-            precondition((fixtureClient.statusCalls == 7) == unavailable)
+            precondition(fixtureModel.items.count == 8 && fixtureModel.preview().count == 5)
+            precondition(fixtureModel.grouped.map(\.group) == [.late, .today, .tomorrow, .thisWeek, .later, .closed])
+            precondition(fixtureModel.grouped.map { $0.items.count } == [1, 1, 1, 2, 2, 1])
+            precondition((fixtureClient.statusCalls == 8) == unavailable)
             let assignment = try await fixtureRepo.resolveAssignment(fixtureModel.items[0])
             precondition(assignment.id == 800)
         }
@@ -522,8 +555,8 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         await errorModel.load(courses: courses)
         if case .failed = errorModel.state {} else { fatalError() }
         await errorModel.reload()
-        precondition(errorModel.items.count == 7)
-        print("PASS: DEBUG calendar/fallback fixtures, seven items/four groups, empty, error/retry and detail resolution without network/Keychain")
+        precondition(errorModel.items.count == 8)
+        print("PASS: DEBUG calendar/fallback fixtures, eight items/six groups with cut-offs, empty, error/retry and detail resolution without network/Keychain")
     }
 }
 '''
@@ -565,17 +598,17 @@ assert 'model.preview(limit: 5)' in view and 'model.items.count > 5' in view
 assert '.redacted(reason: .placeholder)' in view and '.accessibilityElement(children: .ignore)' in view
 assert 'dynamicTypeSize > .large' in view and 'minHeight: 44' in view
 row = view.split('struct MoodleUpcomingRow: View {', 1)[1].split('struct MoodleUpcomingNavigation:', 1)[0]
-assert 'ViewThatFits' not in row, 'Deadline placement must not depend on individual row content width'
+assert 'ViewThatFits' not in row, 'Countdown placement must not depend on individual row content width'
 assert view.count('MoodleUpcomingRow(item:') == 2, 'Home and full list must share the row'
+assert view.count('MoodleUpcomingGroupHeader(group:') == 2, 'Home preview and full list must share group headers'
 assert 'Text(item.name).font(.headline).lineLimit(2)' in row
-metadata = row.split('metadataLayout {', 1)[1].split('.font(.subheadline)', 1)[0]
-assert metadata.index('deadline') < metadata.index('Text("·")') < metadata.index('Text(item.courseName)')
-assert '.lineLimit(1)' in metadata and '.foregroundStyle(.secondary)' in metadata
-assert 'AnyLayout(VStackLayout(alignment: .leading' in row and 'AnyLayout(HStackLayout(alignment: .firstTextBaseline' in row
-deadline = row.split('private var deadline: some View {', 1)[1].split('var body:', 1)[0]
-assert '.lineLimit(nil)' in deadline and '.fixedSize(horizontal: false, vertical: true)' in deadline and '.layoutPriority(1)' in deadline
-assert '"exclamationmark.circle" : "clock"' in deadline and 'Color.red : Color.orange' in deadline and 'Color.secondary' in deadline
-assert r'.accessibilityLabel("\(item.name)，\(showsCourseName ? item.courseName + "，" : "")截止：\(MoodlePresentation.upcomingDeadline(item.dueDate, now: now, accessibility: true))")' in row
+subtitle = row.split('private var subtitle: some View {', 1)[1].split('private var accessibilityText', 1)[0]
+assert subtitle.index('Text(item.courseName).lineLimit(1)') < subtitle.index('Text("·")') < subtitle.rindex('when'), 'Course first, then the day and time it is due'
+assert '.fixedSize().layoutPriority(1)' in subtitle, 'A long course name truncates, never the due time'
+assert 'AnyLayout(VStackLayout(alignment: .leading' in row and 'AnyLayout(HStackLayout(alignment: .center' in row
+assert '.fixedSize()' in row and 'case .late, .closed: .red' in row and '< 86400 ? .orange : .secondary' in row
+assert 'group == .closed ? "已截止"' in row
+assert '.accessibilityLabel(accessibilityText)' in row and '"還能補交"' in row
 home = (BASE / "Views/MoodleView.swift").read_text()
 assert home.index('semesterSection\n') < home.index('MoodleUpcomingSection(') < home.index('switch viewModel.contentState')
 fixture_source = (BASE / "Fixtures/MoodleUIFixture.swift").read_text()

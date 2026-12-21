@@ -63,16 +63,25 @@ struct MoodleUpcomingRepository: MoodleUpcomingRepositoryProtocol {
                             return event.instance
                         })
                         let pending = try await pendingIDs(Array(nonActionable), revision: revision)
+                        let assignments = try await client.fetchUpcomingAssignments(courseIDs: courses.map(\.id))
+                        try checkSession(revision)
+                        // Calendar events carry no cut-off; take each one from its assignment.
+                        let cutoffs = Dictionary(assignments.map { ($0.id, $0.cutoffDateValue) }, uniquingKeysWith: { first, _ in first })
                         let listed = try MoodleUpcomingRules.calendarItems(events, courses: courses, now: now, confirmedPending: pending)
+                            .map { item in
+                                var item = item
+                                item.cutoffDate = cutoffs[item.assignmentID] ?? nil
+                                return item
+                            }
                         // The timeline drops a deadline once activity completion is not incomplete
                         // (for example "complete on view"), even when nothing was submitted.
                         // Recover omitted assignments and let the submission API decide.
                         let calendarIDs = Set(events.compactMap { event -> Int? in
                             event.modulename == "assign" && event.eventtype == "due" ? event.instance : nil
                         })
-                        let omitted = try await assignmentItems(courses: courses, now: now, excluding: calendarIDs,
+                        let omitted = try await assignmentItems(assignments, courses: courses, now: now, excluding: calendarIDs,
                                                                 skippingUnknownStatus: true, revision: revision)
-                        return MoodleUpcomingRules.sorted(listed + omitted)
+                        return MoodleUpcomingRules.sorted(listed + omitted, now: now)
                     }
                     guard let next = page.lastid, cursors.insert(next).inserted else {
                         throw MoodleUpcomingError.incompleteResponse
@@ -85,14 +94,15 @@ struct MoodleUpcomingRepository: MoodleUpcomingRepositoryProtocol {
                 client.calendarCapability.unavailable = true
             }
         }
-        return try await assignmentItems(courses: courses, now: now, revision: revision)
+        let assignments = try await client.fetchUpcomingAssignments(courseIDs: courses.map(\.id))
+        try checkSession(revision)
+        return try await assignmentItems(assignments, courses: courses, now: now, revision: revision)
     }
 
     /// `mod_assign_get_assignments` applies group/user overrides to `duedate`.
-    private func assignmentItems(courses: [MoodleCourse], now: Date, excluding excluded: Set<Int> = [],
-                                 skippingUnknownStatus: Bool = false, revision: Int) async throws -> [MoodleUpcomingItem] {
-        let assignments = try await client.fetchUpcomingAssignments(courseIDs: courses.map(\.id))
-        try checkSession(revision)
+    private func assignmentItems(_ assignments: [MoodleAssignment], courses: [MoodleCourse], now: Date,
+                                 excluding excluded: Set<Int> = [], skippingUnknownStatus: Bool = false,
+                                 revision: Int) async throws -> [MoodleUpcomingItem] {
         let names = Dictionary(courses.map { ($0.id, $0.cleanName) }, uniquingKeysWith: { first, _ in first })
         let candidates = assignments.filter {
             !excluded.contains($0.id) && names[$0.course] != nil
@@ -103,10 +113,10 @@ struct MoodleUpcomingRepository: MoodleUpcomingRepositoryProtocol {
             guard pending.contains(assignment.id), let due = assignment.dueDateValue else { return nil }
             return MoodleUpcomingItem(assignmentID: assignment.id, courseID: assignment.course,
                 name: assignment.name.htmlDecoded, courseName: names[assignment.course] ?? "", dueDate: due,
-                courseModuleID: assignment.cmid)
+                courseModuleID: assignment.cmid, cutoffDate: assignment.cutoffDateValue)
         }
         try checkSession(revision)
-        return MoodleUpcomingRules.sorted(items)
+        return MoodleUpcomingRules.sorted(items, now: now)
     }
 
     /// `skippingUnknown` leaves out an item whose status lacks the user's attempt (for example a

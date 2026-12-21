@@ -395,9 +395,15 @@ struct MoodleAssignment: Codable, Identifiable {
     let allowsubmissionsfromdate: Int
     let grade: Double?
     let timemodified: Int
+    /// When late submissions stop being accepted; 0 when they never do.
+    var cutoffdate: Int = 0
     
     var dueDateValue: Date? {
         duedate == 0 ? nil : Date(timeIntervalSince1970: TimeInterval(duedate))
+    }
+
+    var cutoffDateValue: Date? {
+        cutoffdate > 0 ? Date(timeIntervalSince1970: TimeInterval(cutoffdate)) : nil
     }
     
     var isOverdue: Bool {
@@ -419,6 +425,7 @@ extension MoodleAssignment {
         allowsubmissionsfromdate = try values.decode(Int.self, forKey: .allowsubmissionsfromdate)
         grade = try values.decodeIfPresent(Double.self, forKey: .grade)
         timemodified = try values.decode(Int.self, forKey: .timemodified)
+        cutoffdate = try values.decodeIfPresent(Int.self, forKey: .cutoffdate) ?? 0
     }
 }
 
