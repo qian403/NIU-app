@@ -278,7 +278,9 @@ with tempfile.TemporaryDirectory(prefix="niu-reminder-tests-") as temp:
     source = temp / "Tests.swift"
     app_state = (root / "Core/Models/AppState.swift").read_text()
     settings_source = app_state[app_state.index("struct NotificationSettings {"):app_state.index("@MainActor\nprivate final class NotificationScheduler")]
-    source.write_text(fixture + "\n" + settings_source)
+    # NotificationSettings posts this name; the real declaration lives in CampusShortcutService.swift.
+    stubs = 'extension Notification.Name {\n    static let classLiveActivitySettingDidChange = Notification.Name("classLiveActivitySettingDidChange")\n}\n'
+    source.write_text(fixture + "\n" + stubs + settings_source)
     executable = temp / "checks"
     subprocess.run(["swiftc", "-parse-as-library", "-swift-version", "5", str(root / "Features/EventRegistration/Reminders/EventReminderScheduler.swift"), str(source), "-o", str(executable)], check=True)
     for timezone in ["Asia/Taipei", "America/Los_Angeles", "Pacific/Kiritimati"]:
