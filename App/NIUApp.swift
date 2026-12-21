@@ -10,6 +10,7 @@ struct NIUApp: App {
     fileprivate static var isRunningUIFixture: Bool {
         #if DEBUG
         return ClassScheduleUIFixture.requested || MoodleUIFixtureRoot.isEnabled || EventFavoritesUIFixture.requested ||
+            ScholarshipUIFixture.requested ||
             ProcessInfo.processInfo.arguments.contains("-NIUMailUIFixture") ||
             NativeMailUIFixtureScreen.launchScreen() != nil
         #else
@@ -33,6 +34,8 @@ struct NIUApp: App {
                 ClassScheduleUIFixtureRoot()
             } else if MoodleUIFixtureRoot.isEnabled {
                 MoodleUIFixtureRoot()
+            } else if ScholarshipUIFixture.requested {
+                ScholarshipUIFixtureRoot()
             } else if EventFavoritesUIFixture.requested {
                 if EventFavoritesUIFixture.scenario == "batch" {
                     EventBatchRegistrationView(events: EventBatchPreviewFixtures.events, service: EventBatchPreviewFixtures.Service())

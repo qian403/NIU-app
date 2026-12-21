@@ -2,7 +2,7 @@ import SwiftUI
 
 private enum HomeDestination: Hashable {
     case settings, moodle, classSchedule, library, academicCalendar, attendance
-    case eventRegistration, gradeHistory, graduationThreshold, mail, enrollmentCertificate, postalQuery, libraryEquipment
+    case eventRegistration, gradeHistory, graduationThreshold, mail, enrollmentCertificate, scholarships, postalQuery, libraryEquipment
     case tools, leaveApplication, lunchPicker, campusMap, scheduleExchange, libraryCatalog
 
     init(_ destination: CampusDestination) {
@@ -167,6 +167,7 @@ struct HomeView: View {
         case .graduationThreshold: GraduationThresholdView()
         case .mail: NativeMailView(account: appState.currentUser?.username ?? "", isAuthenticated: appState.isAuthenticated)
         case .enrollmentCertificate: EnrollmentCertificateView()
+        case .scholarships: ScholarshipsEntryView()
         case .postalQuery: PostalQueryView()
         case .tools: HomeToolsView()
         case .lunchPicker: LunchPickerView()
@@ -650,6 +651,14 @@ struct HomeView: View {
                     subtitle: "註冊查詢、顯示與列印",
                     color: .cyan,
                     destination: .enrollmentCertificate
+                )
+
+                FeatureCard(
+                    icon: "dollarsign.circle",
+                    title: "獎助學金",
+                    subtitle: "公告、申請與補助紀錄",
+                    color: .green,
+                    destination: .scholarships
                 )
 
                 FeatureCard(

@@ -215,6 +215,12 @@
 		C1A5E0010000000000000006 /* Features/ClassSchedule/Views/ScheduleFriendsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A5E0020000000000000006 /* Features/ClassSchedule/Views/ScheduleFriendsView.swift */; };
 		C1A550010000000000000008 /* Features/ClassSchedule/Services/ClassScheduleWallpaperService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A550020000000000000008 /* Features/ClassSchedule/Services/ClassScheduleWallpaperService.swift */; };
 		C1A550010000000000000009 /* Features/ClassSchedule/Views/ClassScheduleWallpaperView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A550020000000000000009 /* Features/ClassSchedule/Views/ClassScheduleWallpaperView.swift */; };
+		5C401A010000000000000001 /* Features/Scholarships/Models/ScholarshipModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401A020000000000000001 /* Features/Scholarships/Models/ScholarshipModels.swift */; };
+		5C401A010000000000000002 /* Features/Scholarships/Services/AcadePageReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401A020000000000000002 /* Features/Scholarships/Services/AcadePageReader.swift */; };
+		5C401A010000000000000003 /* Features/Scholarships/Services/ScholarshipDownloadService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401A020000000000000003 /* Features/Scholarships/Services/ScholarshipDownloadService.swift */; };
+		5C401A010000000000000004 /* Features/Scholarships/ViewModels/ScholarshipViewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401A020000000000000004 /* Features/Scholarships/ViewModels/ScholarshipViewModels.swift */; };
+		5C401A010000000000000005 /* Features/Scholarships/Views/ScholarshipViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401A020000000000000005 /* Features/Scholarships/Views/ScholarshipViews.swift */; };
+		5C401A010000000000000006 /* Features/Scholarships/Fixtures/ScholarshipUIFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C401A020000000000000006 /* Features/Scholarships/Fixtures/ScholarshipUIFixture.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -465,6 +471,12 @@
 		C1A5E0020000000000000006 /* Features/ClassSchedule/Views/ScheduleFriendsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/ClassSchedule/Views/ScheduleFriendsView.swift; sourceTree = "<group>"; };
 		C1A550020000000000000008 /* Features/ClassSchedule/Services/ClassScheduleWallpaperService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/ClassSchedule/Services/ClassScheduleWallpaperService.swift; sourceTree = "<group>"; };
 		C1A550020000000000000009 /* Features/ClassSchedule/Views/ClassScheduleWallpaperView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/ClassSchedule/Views/ClassScheduleWallpaperView.swift; sourceTree = "<group>"; };
+		5C401A020000000000000001 /* Features/Scholarships/Models/ScholarshipModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Scholarships/Models/ScholarshipModels.swift; sourceTree = "<group>"; };
+		5C401A020000000000000002 /* Features/Scholarships/Services/AcadePageReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Scholarships/Services/AcadePageReader.swift; sourceTree = "<group>"; };
+		5C401A020000000000000003 /* Features/Scholarships/Services/ScholarshipDownloadService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Scholarships/Services/ScholarshipDownloadService.swift; sourceTree = "<group>"; };
+		5C401A020000000000000004 /* Features/Scholarships/ViewModels/ScholarshipViewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Scholarships/ViewModels/ScholarshipViewModels.swift; sourceTree = "<group>"; };
+		5C401A020000000000000005 /* Features/Scholarships/Views/ScholarshipViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Scholarships/Views/ScholarshipViews.swift; sourceTree = "<group>"; };
+		5C401A020000000000000006 /* Features/Scholarships/Fixtures/ScholarshipUIFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Scholarships/Fixtures/ScholarshipUIFixture.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -974,6 +986,12 @@
 				6523DFB1FB5DD6E31208B5E8 /* Features/EnrollmentCertificate/ViewModels/EnrollmentCertificateViewModel.swift */,
 				62D88BF4D80D06C24CDB704B /* Features/EnrollmentCertificate/Services/EnrollmentCertificateService.swift */,
 				E6C1E746953BD2709CEA33F7 /* Features/EnrollmentCertificate/Models/EnrollmentCertificateModels.swift */,
+				5C401A020000000000000001 /* Features/Scholarships/Models/ScholarshipModels.swift */,
+				5C401A020000000000000002 /* Features/Scholarships/Services/AcadePageReader.swift */,
+				5C401A020000000000000003 /* Features/Scholarships/Services/ScholarshipDownloadService.swift */,
+				5C401A020000000000000004 /* Features/Scholarships/ViewModels/ScholarshipViewModels.swift */,
+				5C401A020000000000000005 /* Features/Scholarships/Views/ScholarshipViews.swift */,
+				5C401A020000000000000006 /* Features/Scholarships/Fixtures/ScholarshipUIFixture.swift */,
 				ABCD02000000000000000001 /* Core/Services/LiveActivityRemoteClient.swift */,
 				C05702000000000000000001 /* App/CampusAppShortcuts.swift */,
 				C05702000000000000000002 /* Core/Services/CampusShortcutService.swift */,
@@ -1399,6 +1417,12 @@
 				9E289C2BD2E28A6F0671725A /* Features/EnrollmentCertificate/ViewModels/EnrollmentCertificateViewModel.swift in Sources */,
 				62AD37F2E5383849FA2B6E5D /* Features/EnrollmentCertificate/Services/EnrollmentCertificateService.swift in Sources */,
 				3A8A81A3C5A9851967C03C98 /* Features/EnrollmentCertificate/Models/EnrollmentCertificateModels.swift in Sources */,
+				5C401A010000000000000001 /* Features/Scholarships/Models/ScholarshipModels.swift in Sources */,
+				5C401A010000000000000002 /* Features/Scholarships/Services/AcadePageReader.swift in Sources */,
+				5C401A010000000000000003 /* Features/Scholarships/Services/ScholarshipDownloadService.swift in Sources */,
+				5C401A010000000000000004 /* Features/Scholarships/ViewModels/ScholarshipViewModels.swift in Sources */,
+				5C401A010000000000000005 /* Features/Scholarships/Views/ScholarshipViews.swift in Sources */,
+				5C401A010000000000000006 /* Features/Scholarships/Fixtures/ScholarshipUIFixture.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
