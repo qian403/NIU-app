@@ -188,6 +188,34 @@ private struct ParkingWebContainer: UIViewRepresentable {
             webView.reload()
         }
 
+        // WKWebView 沒有 UI delegate 處理時，網頁的 alert() 不會顯示、confirm() 一律回 false，
+        // 「同意」「送出」這類先跳確認框的按鈕就會看起來按不下去。只處理停車系統自己的頁面。
+        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo) async {
+            guard ParkingWebPolicy.isAllowed(frame.request.url ?? webView.url ?? URL(fileURLWithPath: "/")) else { return }
+            _ = await present(message: message, from: webView, cancellable: false)
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo) async -> Bool {
+            guard ParkingWebPolicy.isAllowed(frame.request.url ?? webView.url ?? URL(fileURLWithPath: "/")) else { return false }
+            return await present(message: message, from: webView, cancellable: true)
+        }
+
+        private func present(message: String, from webView: WKWebView, cancellable: Bool) async -> Bool {
+            guard var top = webView.window?.rootViewController else { return false }
+            while let next = top.presentedViewController { top = next }
+            let presenter = top
+            return await withCheckedContinuation { continuation in
+                let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+                if cancellable {
+                    alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in continuation.resume(returning: false) })
+                }
+                alert.addAction(UIAlertAction(title: "確定", style: .default) { _ in continuation.resume(returning: true) })
+                presenter.present(alert, animated: true)
+            }
+        }
+
         private func report(_ error: Error) {
             let error = error as NSError
             // 取消載入（含政策擋下的導覽）不算失敗。
