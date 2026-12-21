@@ -62,7 +62,10 @@ struct MoodleUpcomingRepository: MoodleUpcomingRepositoryProtocol {
                                   window.contains(Date(timeIntervalSince1970: TimeInterval(event.timesort))) else { return nil }
                             return event.instance
                         })
-                        let pending = try await pendingIDs(Array(nonActionable), revision: revision)
+                        // A closed or unopened assignment can lack this user's attempt (a group the
+                        // student is not in, a course they help teach). Leave that one out, as Android
+                        // does, rather than failing the whole list; transport and API errors still fail.
+                        let pending = try await pendingIDs(Array(nonActionable), skippingUnknown: true, revision: revision)
                         let assignments = try await client.fetchUpcomingAssignments(courseIDs: courses.map(\.id))
                         try checkSession(revision)
                         // Calendar events carry no cut-off; take each one from its assignment.
@@ -132,7 +135,13 @@ struct MoodleUpcomingRepository: MoodleUpcomingRepositoryProtocol {
                     group.addTask { @MainActor [client] in
                         try Task.checkCancellation()
                         guard revision == client.sessionRevision else { throw CancellationError() }
-                        let status = try await client.fetchSubmissionStatus(assignId: id)
+                        let status: MoodleSubmissionStatus
+                        do {
+                            status = try await client.fetchSubmissionStatus(assignId: id)
+                        } catch MoodleUpcomingError.assignmentNotFound {
+                            // Deleted or hidden since it was listed: nothing left to hand in.
+                            return nil
+                        }
                         try Task.checkCancellation()
                         guard revision == client.sessionRevision else { throw CancellationError() }
                         do {
@@ -185,9 +194,12 @@ struct MoodleUpcomingRepository: MoodleUpcomingRepositoryProtocol {
 
     #if DEBUG
     private static let logger = Logger(subsystem: "dev.chienniuapp", category: "MoodleUpcoming")
+    #endif
 
+    /// A machine-readable code, never a server message or URL, so a failure can be reported.
     static func failureCategory(_ error: Error) -> String {
         if let response = error as? MoodleUpcomingAssignmentResponseError {
+            if !response.courseIDPresent { return response.hasWarnings ? "missingCourse(warnings)" : "missingCourse" }
             return response.hasWarnings ? "incompleteResponse(warnings)" : "incompleteResponse"
         }
         if let error = error as? MoodleUpcomingError {
@@ -209,5 +221,4 @@ struct MoodleUpcomingRepository: MoodleUpcomingRepositoryProtocol {
         }
         return "other"
     }
-    #endif
 }

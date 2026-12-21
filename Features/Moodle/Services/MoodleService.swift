@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Security
 import WebKit
 
@@ -804,10 +805,21 @@ final class MoodleService {
             if (errorDict["errorcode"] as? String)?.lowercased() == "invalidtoken" {
                 throw MoodleError.invalidToken
             }
+            #if DEBUG
+            // Only the function and Moodle's codes; the message can name people or courses.
+            Logger(subsystem: "dev.chienniuapp", category: "MoodleAPI").error("API exception function=\(function, privacy: .public) exception=\(exception, privacy: .public) errorcode=\(errorDict["errorcode"] as? String ?? "-", privacy: .public)")
+            #endif
+            // An assignment deleted or hidden after the calendar or list named it: Moodle answers
+            // dml_missing_record_exception (errorcode invalidrecord…). Callers skip that one item.
+            if function == "mod_assign_get_submission_status",
+               exception == "dml_missing_record_exception"
+                || ((errorDict["errorcode"] as? String)?.lowercased().hasPrefix("invalidrecord") ?? false) {
+                throw MoodleUpcomingError.assignmentNotFound
+            }
             let message = errorDict["message"] as? String ?? exception
             throw MoodleError.apiError(message)
         }
-        
+
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {

@@ -125,7 +125,7 @@ final class MoodleUpcomingViewModel: ObservableObject {
             } catch {
                 guard let self, self.generation == request, revision == repository.sessionRevision,
                       !Task.isCancelled, !(error is CancellationError) else { return }
-                let message = "待繳作業載入失敗，請重試。"
+                let message = "待繳作業載入失敗，請重試。（錯誤代碼：\(MoodleUpcomingRepository.failureCategory(error))）"
                 self.loadedCourseIDs = courses.map(\.id).sorted()
                 if case .loaded = self.state {
                     self.refreshError = message

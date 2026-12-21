@@ -20,6 +20,7 @@ moodle_error = service[service.index("enum MoodleError: LocalizedError"):service
 checks = r'''
 import Foundation
 import Combine
+import os
 struct MoodleQuestionSection { let id: Int; let name: String; let modules: [MoodleModule] }
 @MainActor final class MoodleService {
     static var shared: MoodleService { fatalError("Live service must never be created") }
@@ -55,6 +56,7 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
     var cursors: [Int] = []
     var submitted: Set<Int> = []
     var unknownStatus: Set<Int> = []
+    var missingStatus: Set<Int> = []
     var statusIDs: [Int] = []
     var active = 0
     var peak = 0
@@ -78,6 +80,7 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         defer { active -= 1 }
         try await Task.sleep(for: .milliseconds(10))
         if let statusError { throw statusError }
+        if missingStatus.contains(assignId) { throw MoodleUpcomingError.assignmentNotFound }
         if unknownStatus.contains(assignId) { return .init(lastattempt: nil) }
         return .init(lastattempt: .init(submission: .init(id: assignId, status: submitted.contains(assignId) ? "submitted" : "draft", timemodified: nil, plugins: nil), graded: false))
     }
@@ -197,6 +200,20 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         client.submitted = [11]
         let notEditable = try await repo.fetchUpcoming(courses: courses, now: now)
         precondition(notEditable.map(\.id) == [10])
+        // A closed assignment without this user's attempt is left out; it never fails the list.
+        client.pages = [.init(events: [try event(12, actionable: false), try event(13, actionable: false), try event(14)], lastid: 14)]
+        client.submitted = []
+        client.unknownStatus = [13]
+        let closedUnknown = try await repo.fetchUpcoming(courses: courses, now: now)
+        precondition(closedUnknown.map(\.id).sorted() == [12, 14], "\(closedUnknown.map(\.id))")
+        client.unknownStatus = []
+        // A deleted assignment still in the calendar (dml_missing_record_exception) is skipped.
+        client.pages = [.init(events: [try event(15, actionable: false), try event(16, actionable: false)], lastid: 16)]
+        client.missingStatus = [15]
+        let deleted = try await repo.fetchUpcoming(courses: courses, now: now)
+        precondition(deleted.map(\.id) == [16], "\(deleted.map(\.id))")
+        client.missingStatus = []
+        precondition(MoodleUpcomingRepository.failureCategory(MoodleUpcomingAssignmentResponseError(hasWarnings: false, courseIDPresent: false, assignmentIDs: [])) == "missingCourse")
         let hiddenIntro = try JSONDecoder().decode(MoodleUpcomingAssignmentsResponse.self, from: Data("{\"courses\":[{\"id\":1,\"assignments\":[{\"id\":1,\"cmid\":101,\"course\":1,\"name\":\"未開放說明\",\"duedate\":1791172800,\"allowsubmissionsfromdate\":1791172800,\"timemodified\":1791172800}]}],\"warnings\":[]}".utf8))
         precondition(hiddenIntro.courses[0].assignments[0].intro.isEmpty)
 
@@ -553,7 +570,9 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         let errorClient = MoodleUIFixtureUpcomingClient(repository: fixture, failNext: true)
         let errorModel = MoodleUpcomingViewModel(repository: MoodleUpcomingRepository(client: errorClient), clock: { now })
         await errorModel.load(courses: courses)
-        if case .failed = errorModel.state {} else { fatalError() }
+        if case .failed(let message) = errorModel.state {
+            precondition(message == "待繳作業載入失敗，請重試。（錯誤代碼：network）", message)
+        } else { fatalError() }
         await errorModel.reload()
         precondition(errorModel.items.count == 8)
         print("PASS: DEBUG calendar/fallback fixtures, eight items/six groups with cut-offs, empty, error/retry and detail resolution without network/Keychain")
