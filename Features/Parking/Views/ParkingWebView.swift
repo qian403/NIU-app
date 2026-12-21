@@ -134,7 +134,8 @@ private struct ParkingWebContainer: UIViewRepresentable {
         func observe(_ webView: WKWebView) {
             observation = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
                 let value = view.estimatedProgress
-                Task { @MainActor in self?.parent.progress = value }
+                // KVO 回呼不在主執行緒保證內；Task 自帶 weak 擷取，不共用外層可變的 self。
+                Task { @MainActor [weak self] in self?.parent.progress = value }
             }
         }
 
