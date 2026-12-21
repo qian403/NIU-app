@@ -20,6 +20,8 @@ struct ReleaseNotes: Identifiable, Equatable {
         ReleaseNotes(version: "1.10.0", items: [
             Item(icon: "rosette", title: "獎助學金",
                  detail: "在首頁查看學校公告的獎助學金，依受理狀態篩選；也能看自己的獎助學金申請、學雜費減免與就學貸款紀錄。"),
+            Item(icon: "calendar.badge.plus", title: "選課試排",
+                 detail: "查下學期每門課的時間、教室與學分，排出不衝堂的課表，用連結或 QR Code 分享給同學。"),
             Item(icon: "parkingsign.circle.fill", title: "停車位申請",
                  detail: "在小工具查看機車、汽車車位與申請進度，申請、續約與繳費單直接開啟學校停車系統；桌面小工具也能開啟。"),
             Item(icon: "megaphone.fill", title: "所有課程公告",
