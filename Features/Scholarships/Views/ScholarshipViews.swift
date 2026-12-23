@@ -532,6 +532,9 @@ struct ScholarshipPageContainer<Value, Content: View>: View {
                     .accessibilityHidden(!isShowingSchoolPage)
             }
             main
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // 校方頁面就疊在底下，沒有底色會透出白色網頁。
+                .background(Theme.Colors.groupedBackground)
                 .opacity(isShowingSchoolPage ? 0 : 1)
                 .allowsHitTesting(!isShowingSchoolPage)
                 .accessibilityHidden(isShowingSchoolPage)
