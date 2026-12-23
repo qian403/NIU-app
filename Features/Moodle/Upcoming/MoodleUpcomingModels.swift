@@ -124,6 +124,22 @@ enum MoodleUpcomingRules {
         return .later
     }
 
+    /// Moodle's calendar puts the course module ID in `instance` and titles the event
+    /// "<name> is due" (zh_tw: 已經過期). Point each deadline at its real assignment ID and name,
+    /// so it is not listed twice and status lookups use the right ID. Events whose assignment
+    /// this user cannot see are left out: they could be neither checked nor opened.
+    static func resolved(_ events: [MoodleCalendarActionEvent], assignments: [MoodleAssignment]) -> [MoodleCalendarActionEvent] {
+        let byModule = Dictionary(assignments.map { ($0.cmid, $0) }, uniquingKeysWith: { first, _ in first })
+        return events.compactMap { event in
+            guard event.modulename == "assign", event.eventtype == "due",
+                  let module = event.courseModuleID ?? event.instance else { return event }
+            guard let assignment = byModule[module], assignment.course == event.course?.id else { return nil }
+            return MoodleCalendarActionEvent(id: event.id, name: assignment.name, timesort: event.timesort,
+                modulename: event.modulename, instance: assignment.id, course: event.course,
+                action: event.action, url: event.url, eventtype: event.eventtype, cmid: assignment.cmid)
+        }
+    }
+
     static func calendarItems(_ events: [MoodleCalendarActionEvent], courses: [MoodleCourse], now: Date, confirmedPending: Set<Int> = []) throws -> [MoodleUpcomingItem] {
         let courseNames = Dictionary(courses.map { ($0.id, $0.cleanName) }, uniquingKeysWith: { first, _ in first })
         var items: [Int: MoodleUpcomingItem] = [:]

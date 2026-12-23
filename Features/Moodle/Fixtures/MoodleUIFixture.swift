@@ -218,8 +218,9 @@ final class MoodleUIFixtureUpcomingClient: MoodleUpcomingAPIClientProtocol {
         for assignment in assignments where assignment.id > after && (from...to).contains(assignment.duedate) {
             let status = try await repository.fetchStatus(assignment: assignment)
             if try MoodleUpcomingRules.isSubmitted(status) { continue }
-            events.append(MoodleCalendarActionEvent(id: assignment.id, name: assignment.name, timesort: assignment.duedate,
-                modulename: "assign", instance: assignment.id, course: .init(id: assignment.course),
+            // Like Moodle: `instance` is the course module ID and the title carries a suffix.
+            events.append(MoodleCalendarActionEvent(id: assignment.id, name: assignment.name + "已經過期", timesort: assignment.duedate,
+                modulename: "assign", instance: assignment.cmid, course: .init(id: assignment.course),
                 action: .init(actionable: true, url: nil), url: nil, eventtype: "due"))
         }
         let page = Array(events.prefix(limit))

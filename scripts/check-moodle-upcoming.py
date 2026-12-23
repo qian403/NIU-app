@@ -65,7 +65,14 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         calendarCalls += 1
         cursors.append(after)
         if let calendarError { throw calendarError }
-        return pages.isEmpty ? .init(events: [], lastid: nil) : pages.removeFirst()
+        guard !pages.isEmpty else { return .init(events: [], lastid: nil) }
+        let page = pages.removeFirst()
+        // Checks write assignment IDs; Moodle sends the course module ID and a suffixed title.
+        return .init(events: page.events.map { event in
+            .init(id: event.id, name: event.name + "已經過期", timesort: event.timesort, modulename: event.modulename,
+                  instance: event.instance.map { 1000 + $0 }, course: event.course, action: event.action,
+                  url: event.url, eventtype: event.eventtype, cmid: event.cmid)
+        }, lastid: page.lastid)
     }
     func fetchAssignments(courseId: Int) async throws -> [MoodleAssignment] {
         singleCourseCalls += 1
@@ -118,10 +125,16 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         let courses = fixture.courses.filter { $0.semesterLabel == "115-1" }
         func event(_ id: Int, module: String = "assign", actionable: Bool = true, offset: Int = 3600, course: Int = 1, type: String = "due") throws -> MoodleCalendarActionEvent {
             let data = """
-            {"id":\(id),"name":"作業 &amp; 練習","timesort":\(Int(now.timeIntervalSince1970) + offset),"modulename":"\(module)","instance":\(id),"course":{"id":\(course),"fullname":"課程"},"action":{"actionable":\(actionable),"url":"https://example.invalid/mod/assign/view.php?id=100"},"eventtype":"\(type)","unknown":"tolerated"}
+            {"id":\(id),"name":"作業 &amp; 練習","timesort":\(Int(now.timeIntervalSince1970) + offset),"modulename":"\(module)","instance":\(id),"course":{"id":\(course),"fullname":"課程"},"action":{"actionable":\(actionable),"url":"https://example.invalid/mod/assign/view.php?id=\(1000 + id)"},"eventtype":"\(type)","unknown":"tolerated"}
             """
             return try JSONDecoder().decode(MoodleCalendarActionEvent.self, from: Data(data.utf8))
         }
+        func assignment(_ id: Int, course: Int = 1, offset: Int = 3600) -> MoodleAssignment {
+            .init(id: id, cmid: 1000 + id, course: course, name: "作業 \(id)", intro: "",
+                  duedate: Int(now.timeIntervalSince1970) + offset, allowsubmissionsfromdate: 0, grade: nil, timemodified: 0)
+        }
+        // Visible to the user but outside the window, so only calendar events can list them.
+        func listed(_ ids: Int...) -> [MoodleAssignment] { ids.map { assignment($0, offset: 30 * 86400) } }
         let events = try [event(1), event(2, module: "quiz"), event(3, actionable: false),
             event(4, offset: -7 * 86400), event(5, offset: 14 * 86400),
             event(6, offset: -7 * 86400 - 1), event(7, offset: 14 * 86400 + 1), event(8, course: 11), event(1)]
@@ -135,6 +148,7 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         let onlyDue = try MoodleUpcomingRules.calendarItems(otherEvents + [event(1)], courses: courses, now: now)
         precondition(onlyDue.map(\.id) == [1] && onlyDue[0].dueDate == now.addingTimeInterval(3600))
         let dueClient = Client()
+        dueClient.assignments = listed(1, 40, 41, 42, 43, 45, 46)
         dueClient.pages = [.init(events: otherEvents + [try event(45, actionable: false)], lastid: 45)]
         let dueItems = try await MoodleUpcomingRepository(client: dueClient).fetchUpcoming(courses: courses, now: now)
         precondition(dueItems.map(\.id) == [45] && dueClient.statusIDs == [45])
@@ -190,6 +204,7 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         print("PASS: Asia/Taipei midnight as 24:00, Monday week, tomorrow, cut-off grouping/order, weekday/time and countdown text (process TZ=UTC)")
 
         let client = Client()
+        client.assignments = listed(1, 5, 10, 11, 12, 13, 14, 15, 16)
         client.pages = [.init(events: [try event(1)], lastid: 1), .init(events: [try event(5)], lastid: 5), .init(events: [], lastid: nil)]
         let repo = MoodleUpcomingRepository(client: client)
         let paged = try await repo.fetchUpcoming(courses: courses, now: now)
@@ -353,10 +368,20 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         do { _ = try MoodleUpcomingRules.isSubmitted(.init(lastattempt: nil)); fatalError("Unknown status became pending") } catch MoodleUpcomingError.incompleteResponse {}
         print("PASS: unavailable fallback cached once/session, reset on logout, bulk course request, concurrency=4, individual/team submission exclusion, failures stay failures")
 
-        func assignment(_ id: Int, course: Int = 1, offset: Int = 3600) -> MoodleAssignment {
-            .init(id: id, cmid: 1000 + id, course: course, name: "作業 \(id)", intro: "",
-                  duedate: Int(now.timeIntervalSince1970) + offset, allowsubmissionsfromdate: 0, grade: nil, timemodified: 0)
-        }
+        let duplicateClient = Client()
+        // Assignment 1002's ID equals assignment 2's module ID; 3 is closed with a cut-off.
+        var closed = assignment(3, offset: -7200)
+        closed.cutoffdate = Int(now.timeIntervalSince1970) - 3600
+        duplicateClient.assignments = [assignment(1), assignment(2), closed, assignment(1002, offset: 7200)]
+        duplicateClient.pages = [.init(events: [try event(1), try event(2), try event(3, actionable: false, offset: -7200),
+                                                try event(4), try event(1, course: 2)], lastid: 4)]
+        let unique = try await MoodleUpcomingRepository(client: duplicateClient).fetchUpcoming(courses: courses, now: now)
+        precondition(unique.map(\.id) == [1, 2, 1002, 3], "\(unique.map(\.id))")
+        precondition(unique.map(\.name) == ["作業 1", "作業 2", "作業 1002", "作業 3"])
+        precondition(unique.last?.cutoffDate == closed.cutoffDateValue && unique.first?.courseModuleID == 1001)
+        precondition(Set(duplicateClient.statusIDs) == [3, 1002], "Status requests must use assignment IDs")
+        print("PASS: calendar module IDs map to assignments: no duplicate, original name, cut-off, colliding IDs, unseen assignment left out")
+
         let omittedClient = Client()
         omittedClient.pages = [.init(events: [try event(1)], lastid: 1)]
         // 20: completion hid it but nothing submitted; 21: submitted; 22: outside window;

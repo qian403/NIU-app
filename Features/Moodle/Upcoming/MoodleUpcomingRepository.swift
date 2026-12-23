@@ -52,6 +52,9 @@ struct MoodleUpcomingRepository: MoodleUpcomingRepositoryProtocol {
                     try checkSession(revision)
                     events += page.events
                     if page.events.isEmpty {
+                        let assignments = try await client.fetchUpcomingAssignments(courseIDs: courses.map(\.id))
+                        try checkSession(revision)
+                        events = MoodleUpcomingRules.resolved(events, assignments: assignments)
                         // actionable means "can edit", not "not submitted": unopened or closed
                         // assignments can be false. Confirm those with the submission API.
                         let courseIDs = Set(courses.map(\.id))
@@ -66,8 +69,6 @@ struct MoodleUpcomingRepository: MoodleUpcomingRepositoryProtocol {
                         // student is not in, a course they help teach). Leave that one out, as Android
                         // does, rather than failing the whole list; transport and API errors still fail.
                         let pending = try await pendingIDs(Array(nonActionable), skippingUnknown: true, revision: revision)
-                        let assignments = try await client.fetchUpcomingAssignments(courseIDs: courses.map(\.id))
-                        try checkSession(revision)
                         // Calendar events carry no cut-off; take each one from its assignment.
                         let cutoffs = Dictionary(assignments.map { ($0.id, $0.cutoffDateValue) }, uniquingKeysWith: { first, _ in first })
                         let listed = try MoodleUpcomingRules.calendarItems(events, courses: courses, now: now, confirmedPending: pending)
