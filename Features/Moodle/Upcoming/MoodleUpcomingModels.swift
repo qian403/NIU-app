@@ -61,12 +61,17 @@ extension Notification.Name {
     static let moodleSubmissionDidChange = Notification.Name("NIUMoodleSubmissionDidChange")
 }
 
-/// Posted synchronously on the main actor after a confirmed status response.
+/// Posted synchronously on the main actor after a confirmed status response, or after an
+/// accepted upload, deletion or submission even when its new status cannot be read back.
 struct MoodleSubmissionChange {
-    let assignmentID: Int
-    let courseID: Int
-    let submitted: Bool
+    let assignment: MoodleAssignment
+    /// nil when the status could not be read back.
+    let submitted: Bool?
+    /// True when the student changed the submission, false when a screen only read its status.
+    let isUpdate: Bool
     let sessionRevision: Int
+    /// Lists reacting to one change accept each other's request, but nothing requested earlier.
+    let instant = ContinuousClock.now
 }
 
 struct MoodleUpcomingItem: Identifiable, Equatable {
@@ -169,6 +174,13 @@ enum MoodleUpcomingRules {
             if items[assignmentID].map({ due < $0.dueDate }) ?? true { items[assignmentID] = item }
         }
         return sorted(Array(items.values), now: now)
+    }
+
+    /// Whether an assignment known to be unsubmitted should be on the list. Closed work is left
+    /// out: the list may omit it, and nothing can be handed in any more.
+    static func isExpected(_ assignment: MoodleAssignment, now: Date) -> Bool {
+        guard let due = assignment.dueDateValue, window(now: now).contains(due) else { return false }
+        return group(due: due, now: now, cutoff: assignment.cutoffDateValue) != .closed
     }
 
     static func group(_ item: MoodleUpcomingItem, now: Date) -> MoodleUpcomingGroup {

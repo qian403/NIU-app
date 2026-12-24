@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 #if DEBUG
 import os
 #endif
@@ -15,17 +16,127 @@ protocol MoodleUpcomingAPIClientProtocol {
 
 extension MoodleService: MoodleUpcomingAPIClientProtocol {}
 
+/// Lets screens showing the same list share one request and, briefly, its result. In memory only.
+@MainActor
+final class MoodleRequestCache<Value> {
+    typealias Instant = ContinuousClock.Instant
+
+    private final class Entry {
+        let started = ContinuousClock.now
+        var task: Task<Void, Never>?
+        var value: Value?
+        var waiters: [UUID: CheckedContinuation<Value, Error>] = [:]
+    }
+
+    var lifetime: Duration
+    private var entries: [[Int]: Entry] = [:]
+    private var observers: Set<AnyCancellable> = []
+
+    init(lifetime: Duration = .seconds(60)) {
+        self.lifetime = lifetime
+        NotificationCenter.default.publisher(for: .moodleSessionDidChange)
+            .sink { [weak self] _ in self?.clear() }
+            .store(in: &observers)
+        // Lists that no live screen reloads must not serve what they held before the change.
+        // Requests under way still answer their callers, but are no longer shared.
+        NotificationCenter.default.publisher(for: .moodleSubmissionDidChange)
+            .sink { [weak self] notification in
+                guard (notification.object as? MoodleSubmissionChange)?.isUpdate == true else { return }
+                self?.entries = [:]
+            }
+            .store(in: &observers)
+    }
+
+    /// Joins or reuses a request made within `lifetime` and not before `notBefore`; otherwise
+    /// starts one that replaces it. Failures reach every waiter and are not kept.
+    func value(revision: Int, courseIDs: [Int] = [], notBefore: Instant? = nil,
+               fetch: @escaping () async throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        let key = [revision] + courseIDs.sorted()
+        let expiry = ContinuousClock.now - lifetime
+        entries = entries.filter { $0.value.value == nil || $0.value.started >= expiry }
+        let entry: Entry
+        if let current = entries[key], current.started >= max(expiry, notBefore ?? expiry) {
+            entry = current
+        } else {
+            entry = Entry()
+            entries[key] = entry
+            entry.task = Task {
+                do {
+                    let value = try await fetch()
+                    self.finish(entry, key: key, with: .success(value))
+                } catch {
+                    self.finish(entry, key: key, with: .failure(error))
+                }
+            }
+        }
+        if let value = entry.value { return value }
+        let waiter = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { entry.waiters[waiter] = $0 }
+        } onCancel: {
+            Task { @MainActor in self.leave(entry, key: key, waiter: waiter) }
+        }
+    }
+
+    private func finish(_ entry: Entry, key: [Int], with result: Result<Value, Error>) {
+        switch result {
+        case .success(let value): entry.value = value
+        case .failure: remove(entry, key: key)
+        }
+        let waiters = entry.waiters.values
+        entry.waiters = [:]
+        waiters.forEach { $0.resume(with: result) }
+    }
+
+    /// One screen leaving only ends its own wait; the last one also ends the request.
+    private func leave(_ entry: Entry, key: [Int], waiter: UUID) {
+        guard let continuation = entry.waiters.removeValue(forKey: waiter) else { return }
+        continuation.resume(throwing: CancellationError())
+        guard entry.waiters.isEmpty else { return }
+        entry.task?.cancel()
+        remove(entry, key: key)
+    }
+
+    /// A replaced entry must not take its replacement with it.
+    private func remove(_ entry: Entry, key: [Int]) {
+        if entries[key] === entry { entries[key] = nil }
+    }
+
+    private func clear() {
+        let old = entries.values
+        entries = [:]
+        for entry in old {
+            entry.task?.cancel()
+            let waiters = entry.waiters.values
+            entry.waiters = [:]
+            waiters.forEach { $0.resume(throwing: CancellationError()) }
+        }
+    }
+}
+
 @MainActor
 protocol MoodleUpcomingRepositoryProtocol {
     var sessionRevision: Int { get }
-    func fetchUpcoming(courses: [MoodleCourse], now: Date) async throws -> [MoodleUpcomingItem]
+    /// Results requested before `notBefore` are not reused; nil accepts any recent one.
+    func fetchUpcoming(courses: [MoodleCourse], now: Date, notBefore: ContinuousClock.Instant?) async throws -> [MoodleUpcomingItem]
     func resolveAssignment(_ item: MoodleUpcomingItem) async throws -> MoodleAssignment
+}
+
+extension MoodleUpcomingRepositoryProtocol {
+    func fetchUpcoming(courses: [MoodleCourse], now: Date) async throws -> [MoodleUpcomingItem] {
+        try await fetchUpcoming(courses: courses, now: now, notBefore: nil)
+    }
 }
 
 @MainActor
 struct MoodleUpcomingRepository: MoodleUpcomingRepositoryProtocol {
+    private static let sharedCache = MoodleRequestCache<[MoodleUpcomingItem]>()
     private let client: any MoodleUpcomingAPIClientProtocol
-    init(client: (any MoodleUpcomingAPIClientProtocol)? = nil) {
+    private let cache: MoodleRequestCache<[MoodleUpcomingItem]>?
+    /// Only the live service shares results app-wide; an injected client is uncached unless given a cache.
+    init(client: (any MoodleUpcomingAPIClientProtocol)? = nil, cache: MoodleRequestCache<[MoodleUpcomingItem]>? = nil) {
+        self.cache = cache ?? (client == nil ? Self.sharedCache : nil)
         self.client = client ?? MoodleService.shared
     }
     var sessionRevision: Int { client.sessionRevision }
@@ -35,7 +146,19 @@ struct MoodleUpcomingRepository: MoodleUpcomingRepositoryProtocol {
         guard revision == sessionRevision else { throw CancellationError() }
     }
 
-    func fetchUpcoming(courses: [MoodleCourse], now: Date) async throws -> [MoodleUpcomingItem] {
+    func fetchUpcoming(courses: [MoodleCourse], now: Date, notBefore: ContinuousClock.Instant?) async throws -> [MoodleUpcomingItem] {
+        guard let cache, !courses.isEmpty else { return try await requestUpcoming(courses: courses, now: now) }
+        let revision = sessionRevision
+        let items = try await cache.value(revision: revision, courseIDs: courses.map(\.id), notBefore: notBefore) {
+            try await requestUpcoming(courses: courses, now: now)
+        }
+        try checkSession(revision)
+        // The shared result was filtered and ordered for a slightly earlier time.
+        let window = MoodleUpcomingRules.window(now: now)
+        return MoodleUpcomingRules.sorted(items.filter { window.contains($0.dueDate) }, now: now)
+    }
+
+    private func requestUpcoming(courses: [MoodleCourse], now: Date) async throws -> [MoodleUpcomingItem] {
         let revision = sessionRevision
         try checkSession(revision)
         guard !courses.isEmpty else { return [] }

@@ -26,7 +26,7 @@ fixture = (BASE / "Fixtures/MoodleUIFixture.swift").read_text().split("@MainActo
 service = (BASE / "Services/MoodleService.swift").read_text()
 moodle_error = service[service.index("enum MoodleError: LocalizedError"):service.index("// MARK: - String Extension")]
 assignment_view = (BASE / "Views/MoodleAssignmentView.swift").read_text()
-load_submission = assignment_view[assignment_view.index("    private func loadSubmission()"):
+load_submission = assignment_view[assignment_view.index("    private func loadSubmission("):
                                   assignment_view.index("    private func clearSubmissionFiles()")]
 # Execute the production status/callback/notification path without SwiftUI or a live service.
 submission_harness = '''
@@ -66,7 +66,7 @@ typealias MoodleCourseRepository = MoodleUIFixtureRepository
     var availableSemesters: [String] = []
     var pending: [CheckedContinuation<[MoodleCourse], Error>] = []
     func authenticate(username: String, password: String) async throws { throw MoodleError.authFailed("合成登入失敗") }
-    func fetchCourses() async throws -> [MoodleCourse] {
+    func fetchCourses(notBefore: ContinuousClock.Instant?) async throws -> [MoodleCourse] {
         try await withCheckedThrowingContinuation { pending.append($0) }
     }
     func take(_ count: Int) async { while pending.count < count { await Task.yield() } }
@@ -77,13 +77,46 @@ typealias MoodleCourseRepository = MoodleUIFixtureRepository
     var pending: [CheckedContinuation<[MoodleUpcomingItem], Error>] = []
     var delayed = false
     var items: [MoodleUpcomingItem] = []
-    func fetchUpcoming(courses: [MoodleCourse], now: Date) async throws -> [MoodleUpcomingItem] {
+    func fetchUpcoming(courses: [MoodleCourse], now: Date, notBefore: ContinuousClock.Instant?) async throws -> [MoodleUpcomingItem] {
         calls.append(courses.map(\.id))
         if delayed { return try await withCheckedThrowingContinuation { pending.append($0) } }
         return items
     }
     func resolveAssignment(_ item: MoodleUpcomingItem) async throws -> MoodleAssignment { fatalError() }
     func wait(_ count: Int) async { while pending.count < count { await Task.yield() } }
+}
+/// The fixture client with every request counted.
+@MainActor final class CountingClient: MoodleUpcomingAPIClientProtocol {
+    let base: MoodleUIFixtureUpcomingClient
+    var sessionRevision: Int { base.sessionRevision }
+    var calendarCapability: MoodleCalendarCapability { base.calendarCapability }
+    var calendar = 0, assignments = 0, statuses = 0
+    init(_ repository: MoodleUIFixtureRepository) { base = MoodleUIFixtureUpcomingClient(repository: repository) }
+    /// One list refetch: two calendar pages and one assignments request.
+    var lists: Int { precondition(calendar == assignments * 2); return assignments }
+    func fetchActionEvents(from: Int, to: Int, after: Int, limit: Int) async throws -> MoodleCalendarActionEvents {
+        calendar += 1
+        return try await base.fetchActionEvents(from: from, to: to, after: after, limit: limit)
+    }
+    func fetchAssignments(courseId: Int) async throws -> [MoodleAssignment] { try await base.fetchAssignments(courseId: courseId) }
+    func fetchUpcomingAssignments(courseIDs: [Int]) async throws -> [MoodleAssignment] {
+        assignments += 1
+        return try await base.fetchUpcomingAssignments(courseIDs: courseIDs)
+    }
+    func fetchSubmissionStatus(assignId: Int) async throws -> MoodleSubmissionStatus {
+        statuses += 1
+        return try await base.fetchSubmissionStatus(assignId: assignId)
+    }
+}
+@MainActor struct UnreadableStatus: MoodleSubmissionRepositoryProtocol {
+    var sessionRevision: Int { 0 }
+    func webSubmissionURL(for assignment: MoodleAssignment) -> String? { nil }
+    func fetchStatus(assignment: MoodleAssignment) async throws -> MoodleSubmissionStatus { throw URLError(.timedOut) }
+    func fetchGrades(courseId: Int) async throws -> [MoodleGradeItem] { [] }
+    func fileURL(for rawURL: String) -> URL? { nil }
+    func clear(assignment: MoodleAssignment) async throws {}
+    func submit(assignment: MoodleAssignment) async throws {}
+    func upload(assignment: MoodleAssignment, localFileURL: URL) async throws {}
 }
 @main struct Checks {
     @MainActor static func main() async throws {
@@ -221,6 +254,71 @@ typealias MoodleCourseRepository = MoodleUIFixtureRepository
         precondition(upcoming.state == .empty && homeCourses.pending.count == 2)
         precondition(homeRepo.calls.count == beforeSubmissionCalls + 1)
         print("PASS: course-entry submission updates cached home through notification; revisit does not duplicate refresh or restore submitted row")
+
+        // Home and M 園區 both alive on the production repository.
+        let store = MoodleUIFixtureRepository(), client = CountingClient(store)
+        let sharedRepo = MoodleUpcomingRepository(client: client, cache: MoodleRequestCache())
+        let reference = MoodleUIFixtureUpcomingClient.referenceDate
+        let homeList = MoodleUpcomingViewModel(repository: sharedRepo, clock: { reference })
+        let moodleList = MoodleUpcomingViewModel(repository: sharedRepo, clock: { reference })
+        let semester = store.courses.filter { $0.semesterLabel == "115-1" }
+        await homeList.load(courses: semester)
+        await moodleList.load(courses: semester)
+        precondition(client.lists == 1 && homeList.items.count == 8 && moodleList.items == homeList.items)
+        func open(_ assignment: MoodleAssignment, changed: Bool = false, repository: (any MoodleSubmissionRepositoryProtocol)? = nil) async -> Int {
+            let before = client.lists
+            let detail = SubmissionViewHarness(assignment: assignment, repository: repository ?? store)
+            var callbacks = 0
+            detail.onSubmissionChange = { _ in callbacks += 1 }
+            await detail.loadSubmission(afterChange: changed)
+            precondition(callbacks == (repository == nil ? 1 : 0))
+            for _ in 0..<500 { await Task.yield() }
+            return client.lists - before
+        }
+        func ids(_ model: MoodleUpcomingViewModel) -> Set<Int> { Set(model.items.map(\.id)) }
+        func synthetic(_ id: Int, days: Double?, cutoff: Double? = nil) -> MoodleAssignment {
+            func seconds(_ days: Double) -> Int { Int(reference.timeIntervalSince1970 + days * 86400) }
+            return MoodleAssignment(id: id, cmid: id + 1000, course: 1, name: "合成", intro: "", duedate: days.map(seconds) ?? 0,
+                allowsubmissionsfromdate: 0, grade: nil, timemodified: 0, cutoffdate: cutoff.map(seconds) ?? 0)
+        }
+        let statuses = client.statuses
+        for assignment in client.base.assignments {
+            let requests = await open(assignment)
+            precondition(requests == 0, "Opening unchanged \(assignment.id) refetched \(requests)")
+        }
+        for absent in [synthetic(900, days: nil), synthetic(901, days: 15), synthetic(902, days: -8), synthetic(903, days: -2, cutoff: -1)] {
+            let requests = await open(absent)
+            precondition(requests == 0, "Legitimately absent \(absent.id) refetched \(requests)")
+        }
+        precondition(client.statuses == statuses)
+        print("PASS: opening an unchanged or legitimately absent assignment makes 0 list requests")
+
+        let unlisted = synthetic(904, days: 1)
+        let firstLook = await open(unlisted), secondLook = await open(unlisted)
+        precondition(firstLook == 1 && secondLook == 0, "\(firstLook) \(secondLook)")
+        let elsewhere = client.base.assignments[2]
+        try await store.submit(assignment: elsewhere)
+        let submittedElsewhere = await open(elsewhere)
+        precondition(submittedElsewhere == 1 && !ids(homeList).contains(802) && !ids(moodleList).contains(802))
+        let settled = await open(elsewhere)
+        precondition(settled == 0)
+        try await store.clear(assignment: elsewhere)
+        let reopenedElsewhere = await open(elsewhere)
+        precondition(reopenedElsewhere == 1 && ids(homeList).contains(802) && ids(moodleList).contains(802))
+        print("PASS: a status that contradicts the list causes one shared refetch; one the list keeps omitting is looked up once")
+
+        let changed = client.base.assignments[3]
+        try await store.submit(assignment: changed)
+        let afterSubmit = await open(changed, changed: true)
+        precondition(afterSubmit == 1 && !ids(homeList).contains(803) && !ids(moodleList).contains(803), "\(afterSubmit)")
+        try await store.clear(assignment: changed)
+        let afterDelete = await open(changed, changed: true)
+        precondition(afterDelete == 1 && ids(homeList).contains(803) && ids(moodleList).contains(803), "\(afterDelete)")
+        // A draft upload leaves the item listed, yet is still reconciled with the server.
+        let afterUpload = await open(changed, changed: true)
+        let unreadable = await open(changed, changed: true, repository: UnreadableStatus())
+        precondition(afterUpload == 1 && unreadable == 1, "\(afterUpload) \(unreadable)")
+        print("PASS: each real submit/delete/upload causes exactly one refetch shared by two live lists, also when its status cannot be read back")
 
         let loggedOut = ScriptedCourses(); loggedOut.isAuthenticated = false
         let loggedOutHome = MoodleViewModel(repository: loggedOut)

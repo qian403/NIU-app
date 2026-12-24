@@ -35,7 +35,7 @@ final class MoodleUIFixtureRepository: MoodleCourseRepositoryProtocol,
         }
     }
 
-    func fetchCourses() async throws -> [MoodleCourse] {
+    func fetchCourses(notBefore: ContinuousClock.Instant?) async throws -> [MoodleCourse] {
         try Task.checkCancellation()
         if failsNextLoad {
             failsNextLoad = false

@@ -390,7 +390,10 @@ struct MoodleAssignmentView: View {
         return repository.fileURL(for: rawURL)
     }
     
-    private func loadSubmission() async {
+    private func loadSubmission(afterChange: Bool = false) async {
+        var announced = false
+        // Moodle accepted the change, so the lists must be told even if its status cannot be read back.
+        defer { if afterChange, !announced { announce(submitted: nil, isUpdate: true) } }
         guard repository.sessionRevision == sessionRevision else { return }
         let request = UUID()
         submissionRequestID = request
@@ -405,9 +408,8 @@ struct MoodleAssignmentView: View {
             submissionStatus = status
             if let submitted = try? MoodleUpcomingRules.isSubmitted(status) {
                 onSubmissionChange?(submitted)
-                NotificationCenter.default.post(name: .moodleSubmissionDidChange, object: MoodleSubmissionChange(
-                    assignmentID: assignment.id, courseID: assignment.course,
-                    submitted: submitted, sessionRevision: sessionRevision))
+                announce(submitted: submitted, isUpdate: afterChange)
+                announced = true
             }
             do {
                 let gradeItems = try await gradeTask
@@ -426,6 +428,11 @@ struct MoodleAssignmentView: View {
         }
     }
 
+    private func announce(submitted: Bool?, isUpdate: Bool) {
+        NotificationCenter.default.post(name: .moodleSubmissionDidChange, object: MoodleSubmissionChange(
+            assignment: assignment, submitted: submitted, isUpdate: isUpdate, sessionRevision: sessionRevision))
+    }
+
     private func clearSubmissionFiles() async {
         isDeleting = true
         actionMessage = nil
@@ -433,7 +440,7 @@ struct MoodleAssignmentView: View {
         do {
             try await repository.clear(assignment: assignment)
             actionMessage = "已刪除檔案"
-            await loadSubmission()
+            await loadSubmission(afterChange: true)
         } catch {
             actionMessage = "刪除失敗：\(error.localizedDescription)"
         }
@@ -446,7 +453,7 @@ struct MoodleAssignmentView: View {
         do {
             try await repository.submit(assignment: assignment)
             actionMessage = "作業已送出"
-            await loadSubmission()
+            await loadSubmission(afterChange: true)
         } catch {
             actionMessage = "送出失敗：\(error.localizedDescription)"
         }
@@ -499,7 +506,7 @@ struct MoodleAssignmentView: View {
 
             let uploaded = "檔案已上傳"
             actionMessage = uploaded
-            await loadSubmission()
+            await loadSubmission(afterChange: true)
             // Without a draft step, Moodle counts the upload itself as submitted.
             if actionMessage == uploaded {
                 actionMessage = isFinalSubmitted ? "檔案已上傳，作業已繳交" : "檔案已上傳，尚未送出"

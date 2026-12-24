@@ -19,6 +19,9 @@ final class MoodleViewModel: ObservableObject {
     private var requestID = UUID()
     private var homeRequestID = UUID()
     private var completedHomeRequest: Int?
+    private var lastHomeRequest: Int?
+    /// When the last refresh or retry was asked for; shared results from before it are not reused.
+    private var refreshedAt: ContinuousClock.Instant?
 
     enum ContentState: Equatable {
         case loading, empty, courses
@@ -70,11 +73,15 @@ final class MoodleViewModel: ObservableObject {
     var isAuthenticated: Bool { repository.isAuthenticated }
     
     /// One course load per view lifetime/retry; semester changes only replace upcoming data.
-    func loadHome(upcoming: MoodleUpcomingViewModel, request: Int, force: Bool = false,
+    /// `force` and a new `request` bypass shared results; `reloadsCourses` only loads the courses again.
+    func loadHome(upcoming: MoodleUpcomingViewModel, request: Int, force: Bool = false, reloadsCourses: Bool = false,
                   credentials: () -> (username: String, password: String)?) async {
         let owner = UUID()
         homeRequestID = owner
-        if force || completedHomeRequest != request {
+        // Kept across a cancelled load, so coming back still finishes the refresh.
+        if force || request != lastHomeRequest ?? request { refreshedAt = .now }
+        lastHomeRequest = request
+        if force || reloadsCourses || completedHomeRequest != request {
             upcoming.invalidate(clearState: false)
             let login: (username: String, password: String)
             if isAuthenticated {
@@ -88,7 +95,7 @@ final class MoodleViewModel: ObservableObject {
                 completedHomeRequest = request
                 return
             }
-            await loadCourses(username: login.username, password: login.password)
+            await loadCourses(username: login.username, password: login.password, notBefore: refreshedAt)
             guard homeRequestID == owner, !Task.isCancelled else { return }
             completedHomeRequest = request
         }
@@ -101,10 +108,10 @@ final class MoodleViewModel: ObservableObject {
             upcoming.fail("課程載入失敗，請重試。")
             return
         }
-        await upcoming.loadIfNeeded(courses: currentSemesterCourses)
+        await upcoming.loadIfNeeded(courses: currentSemesterCourses, notBefore: refreshedAt)
     }
 
-    func loadCourses(username: String, password: String) async {
+    func loadCourses(username: String, password: String, notBefore: ContinuousClock.Instant? = nil) async {
         let request = UUID()
         requestID = request
         let previousState = loadState
@@ -120,7 +127,7 @@ final class MoodleViewModel: ObservableObject {
             
             try Task.checkCancellation()
             guard requestID == request else { return }
-            let courses = try await repository.fetchCourses()
+            let courses = try await repository.fetchCourses(notBefore: notBefore)
             try Task.checkCancellation()
             guard requestID == request else { return }
             
@@ -151,7 +158,9 @@ final class MoodleViewModel: ObservableObject {
             
         } catch {
             guard requestID == request else { return }
-            if Task.isCancelled || error is CancellationError {
+            // A session change ends the request while this screen still waits: without any courses
+            // to fall back on, offer a retry instead of a spinner or an empty list.
+            if Task.isCancelled || (error is CancellationError && !coursesBySemester.isEmpty) {
                 loadState = previousState == .loading ? .idle : previousState
                 return
             }
@@ -164,7 +173,7 @@ final class MoodleViewModel: ObservableObject {
     }
     
     func refresh(username: String, password: String) async {
-        await loadCourses(username: username, password: password)
+        await loadCourses(username: username, password: password, notBefore: .now)
     }
 
     private static func inferSemester(from date: Date) -> String {

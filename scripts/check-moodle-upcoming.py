@@ -101,7 +101,7 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
     var cancelledReturns = 0
     var pending: [CheckedContinuation<[MoodleUpcomingItem], Error>] = []
     var opening: [CheckedContinuation<MoodleAssignment, Error>] = []
-    func fetchUpcoming(courses: [MoodleCourse], now: Date) async throws -> [MoodleUpcomingItem] {
+    func fetchUpcoming(courses: [MoodleCourse], now: Date, notBefore: ContinuousClock.Instant?) async throws -> [MoodleUpcomingItem] {
         let result = try await withCheckedThrowingContinuation { pending.append($0) }
         if Task.isCancelled { cancelledReturns += 1 }
         return result
@@ -116,6 +116,17 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         sessionRevision += 1
         NotificationCenter.default.post(name: .moodleSessionDidChange, object: self)
     }
+}
+/// Fetches of a MoodleRequestCache, each answered by hand.
+@MainActor final class Fetches {
+    var pending: [CheckedContinuation<Int, Error>] = []
+    var cancelled = 0
+    func fetch() async throws -> Int {
+        let value = try await withCheckedThrowingContinuation { pending.append($0) }
+        if Task.isCancelled { cancelled += 1 }
+        return value
+    }
+    func wait(_ count: Int) async { while pending.count < count { await Task.yield() } }
 }
 @main struct Checks {
     @MainActor static func main() async throws {
@@ -494,8 +505,8 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         submissionModel.assignment = fixtureClient.assignments[0]
         func notifySubmission(_ submitted: Bool, revision: Int = 0, courseID: Int? = nil) {
             NotificationCenter.default.post(name: .moodleSubmissionDidChange, object: MoodleSubmissionChange(
-                assignmentID: items[0].assignmentID, courseID: courseID ?? courses[0].id,
-                submitted: submitted, sessionRevision: revision))
+                assignment: assignment(items[0].assignmentID, course: courseID ?? courses[0].id),
+                submitted: submitted, isUpdate: true, sessionRevision: revision))
         }
         notifySubmission(true, revision: -1)
         notifySubmission(true, courseID: -1)
@@ -567,6 +578,84 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         for _ in 0..<20 { await Task.yield() }
         precondition(lifetimeRepo.pending.count == 2)
         print("PASS: deinit releases notification observer and cancels in-flight submission refresh")
+
+        func settle() async { for _ in 0..<50 { await Task.yield() } }
+        let cache = MoodleRequestCache<Int>(), fetches = Fetches()
+        func ask(_ revision: Int = 0, _ ids: [Int] = [1, 2], notBefore: ContinuousClock.Instant? = nil) -> Task<Int, Error> {
+            Task { try await cache.value(revision: revision, courseIDs: ids, notBefore: notBefore, fetch: fetches.fetch) }
+        }
+        // One of two waiters leaves: it returns at once and the other still gets the result.
+        let leaving = ask(), staying = ask(0, [2, 1])
+        await fetches.wait(1); await settle()
+        precondition(fetches.pending.count == 1)
+        leaving.cancel()
+        do { _ = try await leaving.value; fatalError("Cancelled waiter got a value") } catch is CancellationError {}
+        fetches.pending[0].resume(returning: 10)
+        let shared = try await staying.value, reused = try await ask().value
+        precondition(shared == 10 && reused == 10 && fetches.pending.count == 1 && fetches.cancelled == 0)
+        // Nobody waiting any more ends the request, and its late answer is not kept.
+        let onlyA = ask(0, [3]), onlyB = ask(0, [3])
+        await fetches.wait(2); await settle()
+        onlyA.cancel(); onlyB.cancel()
+        _ = await onlyA.result; _ = await onlyB.result
+        fetches.pending[1].resume(returning: 20)
+        while fetches.cancelled < 1 { await Task.yield() }
+        let again = ask(0, [3])
+        await fetches.wait(3)
+        // A failure reaches every waiter and is not kept.
+        let alsoAgain = ask(0, [3])
+        await settle()
+        fetches.pending[2].resume(throwing: URLError(.timedOut))
+        for task in [again, alsoAgain] {
+            do { _ = try await task.value; fatalError("Failure lost") } catch is URLError {}
+        }
+        let afterFailure = ask(0, [3])
+        await fetches.wait(4)
+        // A refresh replaces the request under way; the older answer cannot come back.
+        let refreshed = ask(0, [3], notBefore: .now)
+        await fetches.wait(5)
+        fetches.pending[4].resume(returning: 50)
+        let refreshedValue = try await refreshed.value
+        fetches.pending[3].resume(returning: 40)
+        let olderValue = try await afterFailure.value, keptValue = try await ask(0, [3]).value
+        precondition(refreshedValue == 50 && olderValue == 40 && keptValue == 50 && fetches.pending.count == 5)
+        // Expiry, measured from the start of the request.
+        cache.lifetime = .milliseconds(10)
+        try await Task.sleep(for: .milliseconds(20))
+        let expired = ask(0, [3])
+        await fetches.wait(6)
+        fetches.pending[5].resume(returning: 60)
+        _ = try await expired.value
+        cache.lifetime = .seconds(60)
+        // A session change drops results and ends waits; the old answer reaches nobody.
+        let oldAccount = ask(0, [9])
+        await fetches.wait(7)
+        NotificationCenter.default.post(name: .moodleSessionDidChange, object: nil)
+        do { _ = try await oldAccount.value; fatalError("Old session answered") } catch is CancellationError {}
+        let newAccount = ask(1, [9])
+        await fetches.wait(8)
+        fetches.pending[6].resume(returning: 70)
+        fetches.pending[7].resume(returning: 80)
+        let newValue = try await newAccount.value
+        precondition(newValue == 80)
+        let cleared = ask(0, [3])
+        await fetches.wait(9)
+        fetches.pending[8].resume(returning: 90)
+        _ = try await cleared.value
+        // Only a real change drops shared results, also when no screen reloads.
+        func announce(_ isUpdate: Bool) {
+            NotificationCenter.default.post(name: .moodleSubmissionDidChange, object: MoodleSubmissionChange(
+                assignment: assignment(1), submitted: false, isUpdate: isUpdate, sessionRevision: 1))
+        }
+        announce(false)
+        let untouched = try await ask(0, [3]).value
+        precondition(untouched == 90 && fetches.pending.count == 9)
+        announce(true)
+        let afterChange = ask(0, [3])
+        await fetches.wait(10)
+        fetches.pending[9].resume(returning: 100)
+        _ = try await afterChange.value
+        print("PASS: shared requests: one-waiter and last-waiter cancellation, failure not kept, refresh/older answer, expiry, session change and submission change")
 
         let owner = UUID()
         model.open(items[0], owner: owner)

@@ -8,6 +8,7 @@ protocol MoodleSessionProviding {
 
 @MainActor
 protocol MoodleCourseListAPIClientProtocol: MoodleSessionProviding {
+    var sessionRevision: Int { get }
     func fetchCourses() async throws -> [MoodleCourse]
 }
 
@@ -69,18 +70,24 @@ protocol MoodleCourseRepositoryProtocol {
     var availableSemesters: [String] { get }
 
     func authenticate(username: String, password: String) async throws
-    func fetchCourses() async throws -> [MoodleCourse]
+    /// Results requested before `notBefore` are not reused; nil accepts any recent one.
+    func fetchCourses(notBefore: ContinuousClock.Instant?) async throws -> [MoodleCourse]
 }
 
 extension MoodleCourseRepositoryProtocol {
     var availableSemesters: [String] { [] }
+    func fetchCourses() async throws -> [MoodleCourse] { try await fetchCourses(notBefore: nil) }
 }
 
 @MainActor
 struct MoodleCourseRepository: MoodleCourseRepositoryProtocol {
+    private static let sharedCache = MoodleRequestCache<[MoodleCourse]>()
     private let client: any MoodleCourseListAPIClientProtocol
+    private let cache: MoodleRequestCache<[MoodleCourse]>?
 
-    init(client: (any MoodleCourseListAPIClientProtocol)? = nil) {
+    /// Only the live service shares results app-wide; an injected client is uncached unless given a cache.
+    init(client: (any MoodleCourseListAPIClientProtocol)? = nil, cache: MoodleRequestCache<[MoodleCourse]>? = nil) {
+        self.cache = cache ?? (client == nil ? Self.sharedCache : nil)
         self.client = client ?? MoodleService.shared
     }
 
@@ -90,8 +97,17 @@ struct MoodleCourseRepository: MoodleCourseRepositoryProtocol {
         try await client.authenticate(username: username, password: password)
     }
 
-    func fetchCourses() async throws -> [MoodleCourse] {
-        try await client.fetchCourses()
+    func fetchCourses(notBefore: ContinuousClock.Instant?) async throws -> [MoodleCourse] {
+        guard let cache else { return try await client.fetchCourses() }
+        let revision = client.sessionRevision
+        let courses = try await cache.value(revision: revision, notBefore: notBefore) { [client] in
+            let courses = try await client.fetchCourses()
+            guard revision == client.sessionRevision else { throw CancellationError() }
+            return courses
+        }
+        try Task.checkCancellation()
+        guard revision == client.sessionRevision else { throw CancellationError() }
+        return courses
     }
 }
 

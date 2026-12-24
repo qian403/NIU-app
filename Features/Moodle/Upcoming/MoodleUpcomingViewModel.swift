@@ -20,6 +20,9 @@ final class MoodleUpcomingViewModel: ObservableObject {
     private var loadTask: Task<Void, Never>?
     private var loadedCourseIDs: [Int]?
     private var submissionRefreshTask: Task<Void, Never>?
+    /// Open assignments already looked up once because they were missing here, so a list that
+    /// keeps leaving one out is not reloaded each time it is opened.
+    private var missingAssignmentIDs: Set<Int> = []
     private var navigationTask: Task<Void, Never>?
     private var sessionObserver: AnyCancellable?
     private var submissionObserver: AnyCancellable?
@@ -34,8 +37,8 @@ final class MoodleUpcomingViewModel: ObservableObject {
             .sink { [weak self] notification in
                 guard let self, let change = notification.object as? MoodleSubmissionChange,
                       change.sessionRevision == self.repository.sessionRevision,
-                      self.courses.contains(where: { $0.id == change.courseID }) else { return }
-                self.submissionDidChange(assignmentID: change.assignmentID, submitted: change.submitted)
+                      self.courses.contains(where: { $0.id == change.assignment.course }) else { return }
+                self.submissionDidChange(change)
             }
     }
 
@@ -77,9 +80,10 @@ final class MoodleUpcomingViewModel: ObservableObject {
     func reset() {
         invalidate()
         courses = []
+        missingAssignmentIDs = []
     }
 
-    func loadIfNeeded(courses: [MoodleCourse]) async {
+    func loadIfNeeded(courses: [MoodleCourse], notBefore: ContinuousClock.Instant? = nil) async {
         guard !Task.isCancelled else { return }
         let ids = courses.map(\.id).sorted()
         if loadedCourseIDs == ids { return }
@@ -87,16 +91,16 @@ final class MoodleUpcomingViewModel: ObservableObject {
             await loadTask.value
             guard !Task.isCancelled, loadedCourseIDs != ids else { return }
         }
-        await load(courses: courses)
+        await load(courses: courses, notBefore: notBefore)
     }
 
-    func load(courses: [MoodleCourse]) async {
+    func load(courses: [MoodleCourse], notBefore: ContinuousClock.Instant? = nil) async {
         guard !Task.isCancelled else { return }
-        let task = startLoad(courses: courses)
+        let task = startLoad(courses: courses, notBefore: notBefore)
         await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
-    private func startLoad(courses: [MoodleCourse]) -> Task<Void, Never> {
+    private func startLoad(courses: [MoodleCourse], notBefore: ContinuousClock.Instant?) -> Task<Void, Never> {
         if self.courses.map(\.id).sorted() != courses.map(\.id).sorted() {
             invalidate()
         } else {
@@ -117,10 +121,11 @@ final class MoodleUpcomingViewModel: ObservableObject {
                 if let self, self.generation == request { self.loadTask = nil }
             }
             do {
-                let items = try await repository.fetchUpcoming(courses: courses, now: date)
+                let items = try await repository.fetchUpcoming(courses: courses, now: date, notBefore: notBefore)
                 try Task.checkCancellation()
                 guard let self, self.generation == request, revision == repository.sessionRevision else { return }
                 self.loadedCourseIDs = courses.map(\.id).sorted()
+                self.missingAssignmentIDs.subtract(items.map(\.assignmentID))
                 self.state = items.isEmpty ? .empty : .loaded(MoodleUpcomingRules.sorted(items, now: date))
             } catch {
                 guard let self, self.generation == request, revision == repository.sessionRevision,
@@ -138,18 +143,37 @@ final class MoodleUpcomingViewModel: ObservableObject {
         return task
     }
 
-    func reload() async { await load(courses: courses) }
+    /// An explicit refresh or retry never reuses an earlier result.
+    func reload() async { await load(courses: courses, notBefore: .now) }
 
-    func submissionDidChange(assignmentID: Int, submitted: Bool) {
-        guard !courses.isEmpty else { return }
-        if submitted, case .loaded(let items) = state {
-            let remaining = items.filter { $0.assignmentID != assignmentID }
+    private func submissionDidChange(_ change: MoodleSubmissionChange) {
+        guard !courses.isEmpty, change.isUpdate || disagrees(with: change) else { return }
+        if change.submitted == true, case .loaded(let items) = state {
+            let remaining = items.filter { $0.assignmentID != change.assignment.id }
             state = remaining.isEmpty ? .empty : .loaded(remaining)
         }
         submissionRefreshTask?.cancel()
         // Start synchronously to fence older responses immediately. The task only
         // weakly owns this model, so deinit can cancel an outstanding refresh.
-        submissionRefreshTask = startLoad(courses: courses)
+        submissionRefreshTask = startLoad(courses: courses, notBefore: change.instant)
+    }
+
+    /// Whether a status that was only read contradicts the list on screen.
+    private func disagrees(with change: MoodleSubmissionChange) -> Bool {
+        guard let submitted = change.submitted else { return false }
+        let id = change.assignment.id
+        let listed = items.contains { $0.assignmentID == id }
+        if submitted {
+            missingAssignmentIDs.remove(id)
+            return listed
+        }
+        // A list still loading, or one that failed, cannot be missing anything yet.
+        switch state {
+        case .loading, .failed: return false
+        case .loaded, .empty: break
+        }
+        return !listed && loadTask == nil && MoodleUpcomingRules.isExpected(change.assignment, now: clock())
+            && missingAssignmentIDs.insert(id).inserted
     }
 
     func open(_ item: MoodleUpcomingItem, owner: UUID) {
