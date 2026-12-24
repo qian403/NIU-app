@@ -17,6 +17,16 @@ struct ReleaseNotes: Identifiable, Equatable {
 
     /// Newest first. Patch releases with nothing worth announcing need no entry.
     static let catalog: [ReleaseNotes] = [
+        ReleaseNotes(version: "1.11.0", items: [
+            Item(icon: "house.fill", title: "首頁改版",
+                 detail: "常用功能固定在最上方，下面直接看到今日課程和最近待繳的作業；其他功能依類別分組。"),
+            Item(icon: "calendar", title: "行事曆改版",
+                 detail: "打開就停在今天，滑動清單時上方的月曆會跟著移動，可以一路看完整個學年度。"),
+            Item(icon: "checkmark.shield.fill", title: "交作業更安心",
+                 detail: "刪除、送出或取代檔案前會先確認，也會顯示學校的繳交聲明；逾期但還能補交的作業會清楚標示。"),
+            Item(icon: "wrench.and.screwdriver.fill", title: "修正與改善",
+                 detail: "即將截止不再重複列出同一份作業；課表載入過久會停止並可重試；獎助學金的深色模式恢復正常。")
+        ]),
         ReleaseNotes(version: "1.10.0", items: [
             Item(icon: "rosette", title: "獎助學金",
                  detail: "在首頁查看學校公告的獎助學金，依受理狀態篩選；也能看自己的獎助學金申請、學雜費減免與就學貸款紀錄。"),
