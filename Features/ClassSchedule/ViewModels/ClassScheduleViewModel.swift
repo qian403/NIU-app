@@ -42,14 +42,17 @@ final class ClassScheduleViewModel: ObservableObject {
     private var loadingAccount: String?
     private var loadingSessionID: String?
     private var sessionRefreshTask: Task<Void, Never>?
+    private var timeoutTask: Task<Void, Never>?
+    private let loadTimeout: Duration
 
     private let cacheKey = "classSchedule.v2.cachedData"
     private let appGroupIdentifier = "group.dev.chien.niuapp"
 
     /// `nil` resolves to `.shared` inside the main-actor init; a default argument would be
     /// evaluated in the caller's nonisolated context.
-    init(customCourses: CustomCourseStore? = nil) {
+    init(customCourses: CustomCourseStore? = nil, loadTimeout: Duration = .seconds(90)) {
         let customCourses = customCourses ?? .shared
+        self.loadTimeout = loadTimeout
         self.customCourses = customCourses
         // @Published emits before the store's value changes, so use the emitted list.
         customCourseSubscription = customCourses.$courses.dropFirst().sink { [weak self] courses in
@@ -128,16 +131,14 @@ final class ClassScheduleViewModel: ObservableObject {
     // MARK: - Load
 
     func loadSchedule() {
-        loadingAccount = UserDefaults.standard.string(forKey: StorageKeys.username)
-        loadingSessionID = UserDefaults.standard.string(forKey: StorageKeys.authSessionID)
+        guard !isRefreshing else { return }
         customCourses.reload()
         if let cached = loadFromCache() {
             schedule = cached
             selectedDayIndex = todayDayIndex
             loadState = .cached
         } else {
-            loadState = .loading
-            showWebView = true
+            startLoading()
         }
     }
 
@@ -149,17 +150,18 @@ final class ClassScheduleViewModel: ObservableObject {
     }
 
     func cancelLoading() {
-        loadGeneration &+= 1
-        sessionRefreshTask?.cancel()
-        sessionRefreshTask = nil
-        showWebView = false
-        isRefreshing = false
-        isFetchingInBackground = false
-        sessionRefreshAttempted = false
+        finishOperation()
+        // Nothing is loading any more, so a later appearance must be able to start again.
+        if loadState == .loading { loadState = .idle }
     }
 
+    /// Joins the load in progress, if any; its timeout guarantees that it ends.
     func refresh() {
-        guard !isRefreshing, !showWebView else { return }
+        guard !isRefreshing else { return }
+        startLoading()
+    }
+
+    private func startLoading() {
         loadGeneration &+= 1
         loadingAccount = UserDefaults.standard.string(forKey: StorageKeys.username)
         loadingSessionID = UserDefaults.standard.string(forKey: StorageKeys.authSessionID)
@@ -168,18 +170,27 @@ final class ClassScheduleViewModel: ObservableObject {
         if schedule == nil { loadState = .loading }
         sessionRefreshAttempted = false
         showWebView = true
+        scheduleLoadTimeout()
     }
 
+    /// Network loading has its own budget; interactive SSO has a separate timeout.
+    private func scheduleLoadTimeout() {
+        let generation = loadGeneration
+        let timeout = loadTimeout
+        timeoutTask?.cancel()
+        timeoutTask = Task { [weak self] in
+            do { try await Task.sleep(for: timeout) } catch { return }
+            guard let self, self.loadGeneration == generation, self.isRefreshing else { return }
+            self.fail("課表更新逾時，請稍後再試")
+        }
+    }
+
+    /// Waits for the load to end. A cancelled wait leaves the load running, bounded by its timeout.
     func refreshAndWait() async {
         refresh()
         let generation = loadGeneration
-        let deadline = Date().addingTimeInterval(90)
-        while generation == loadGeneration && isRefreshing && !Task.isCancelled && Date() < deadline {
+        while generation == loadGeneration && isRefreshing && !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 150_000_000)
-        }
-        if generation == loadGeneration && isRefreshing {
-            cancelLoading()
-            if !Task.isCancelled, schedule == nil { loadState = .error("課表更新逾時，請稍後再試") }
         }
     }
 
@@ -194,9 +205,7 @@ final class ClassScheduleViewModel: ObservableObject {
 
         switch result {
         case .success(let rows):
-            isRefreshing = false
-            isFetchingInBackground = false
-            sessionRefreshAttempted = false
+            finishOperation()
             var parsed = parseTableRows(rows)
             parsed.ownerSessionID = loadingSessionID
             schedule = parsed
@@ -206,57 +215,59 @@ final class ClassScheduleViewModel: ObservableObject {
             NotificationCenter.default.post(name: .classScheduleDidUpdate, object: nil)
             loadState = .fresh
 
-        case .notAvailable(let message):
-            isRefreshing = false
-            isFetchingInBackground = false
-            sessionRefreshAttempted = false
-            if schedule == nil {
-                loadState = .error(message)
-            }
+        case .notAvailable(let message), .failure(let message):
+            fail(message)
 
         case .sessionExpired:
             // Try a transparent SSO re-login first (only once per operation).
             // While re-auth is happening the user still sees the cached schedule
             // (or the loading spinner if there is no cache yet).
-            if !sessionRefreshAttempted {
-                sessionRefreshAttempted = true
-                sessionRefreshTask?.cancel()
-                sessionRefreshTask = Task { [weak self] in
-                    guard !Task.isCancelled else { return }
-                    let refreshed = await SSOSessionService.shared.requestRefresh()
-                    guard !Task.isCancelled, let self,
-                          generation == self.loadGeneration,
-                          loadingSessionID == UserDefaults.standard.string(forKey: StorageKeys.authSessionID) else { return }
-                    if refreshed {
-                        // Shared cookie store is now refreshed – retry the schedule fetch
-                        self.showWebView = true
-                    } else {
-                        self.isRefreshing = false
-                        self.isFetchingInBackground = false
-                        if self.schedule == nil {
-                            self.loadState = .error("登入工作階段已過期，請重新登入")
-                        }
-                        // If cached data exists, keep showing it silently
-                    }
-                }
-            } else {
-                // Second expiry after a successful re-auth – give up
-                sessionRefreshAttempted = false
-                isRefreshing = false
-                isFetchingInBackground = false
-                if schedule == nil {
-                    loadState = .error("登入工作階段已過期，請重新登入")
-                }
+            guard !sessionRefreshAttempted else {
+                fail("登入工作階段已過期，請重新登入")
+                return
             }
-
-        case .failure(let message):
-            isRefreshing = false
-            isFetchingInBackground = false
-            sessionRefreshAttempted = false
-            if schedule == nil {
-                loadState = .error(message)
+            sessionRefreshAttempted = true
+            // SSOSessionService bounds the re-login, which may wait for the user.
+            timeoutTask?.cancel()
+            timeoutTask = nil
+            sessionRefreshTask?.cancel()
+            sessionRefreshTask = Task { [weak self] in
+                guard !Task.isCancelled else { return }
+                let refreshed = await SSOSessionService.shared.requestRefresh()
+                // A recent login is reused without suspending. Let SwiftUI remove the finished
+                // WebView first, or the retry would keep that one and never load.
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled, let self,
+                      generation == self.loadGeneration else { return }
+                guard refreshed,
+                      loadingSessionID == UserDefaults.standard.string(forKey: StorageKeys.authSessionID) else {
+                    self.fail("登入工作階段已過期，請重新登入")
+                    return
+                }
+                // Shared cookie store is now refreshed – retry the schedule fetch
+                self.scheduleLoadTimeout()
+                self.showWebView = true
             }
         }
+    }
+
+    /// Ends the current load; anything it still delivers belongs to an old generation.
+    private func finishOperation() {
+        loadGeneration &+= 1
+        sessionRefreshTask?.cancel()
+        sessionRefreshTask = nil
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        showWebView = false
+        isRefreshing = false
+        isFetchingInBackground = false
+        sessionRefreshAttempted = false
+    }
+
+    /// A cached timetable stays on screen; only an empty screen shows the error.
+    private func fail(_ message: String) {
+        finishOperation()
+        if schedule == nil { loadState = .error(message) }
     }
 
     // MARK: - HTML table → model

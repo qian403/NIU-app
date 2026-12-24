@@ -23,10 +23,11 @@ struct ClassScheduleView: View {
     }
 
     #if DEBUG
-    init(fixtureSchedule: ClassSchedule, defaults: UserDefaults) {
+    /// Without a schedule, shows the school's "not open" message.
+    init(fixtureSchedule: ClassSchedule?, defaults: UserDefaults) {
         let model = ClassScheduleViewModel(customCourses: CustomCourseStore(fixtureDefaults: defaults))
         model.schedule = fixtureSchedule
-        model.loadState = .fresh
+        model.loadState = fixtureSchedule == nil ? .error(ClassScheduleUIFixture.unavailableMessage) : .fresh
         model.selectedDayIndex = model.todayDayIndex
         _vm = StateObject(wrappedValue: model)
         _pagerSelection = State(initialValue: model.selectedDayIndex + 1)
@@ -78,6 +79,7 @@ struct ClassScheduleView: View {
                 .frame(width: 1, height: 1)
                 .opacity(0)
                 .allowsHitTesting(false)
+                .id(generation)
             }
         }
         .navigationTitle("我的課表")
@@ -134,6 +136,9 @@ struct ClassScheduleView: View {
             }
         }
         .onAppear {
+            #if DEBUG
+            if ClassScheduleUIFixture.requested { return }
+            #endif
             if vm.loadState == .idle || (vm.schedule == nil && !vm.showWebView) {
                 vm.loadSchedule()
             }
@@ -215,14 +220,20 @@ struct ClassScheduleView: View {
             }
 
             Text(message)
-                .font(.system(size: 15))
+                .font(.subheadline)
                 .foregroundStyle(Color(.secondaryLabel))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, Theme.Spacing.large)
 
-            NIUButton("重新載入") {
+            Button("重新載入") {
+                #if DEBUG
+                if ClassScheduleUIFixture.requested { return }
+                #endif
                 vm.refresh()
             }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
 
             Spacer()
         }

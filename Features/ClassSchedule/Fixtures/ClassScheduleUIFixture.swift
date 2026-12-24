@@ -21,6 +21,9 @@ enum ClassScheduleUIFixture {
         return args[index + 1]
     }
 
+    /// The school's own wording outside the query period.
+    static let unavailableMessage = "篩選期間(115/12/15 10:00~115/12/28 10:00)，暫不開放"
+
     static var now: Date {
         Date(timeIntervalSince1970: 1_791_160_500) // Taipei 2026-10-05 08:35.
     }
@@ -151,7 +154,9 @@ struct ClassScheduleUIFixtureRoot: View {
 
     var body: some View {
         NavigationStack {
-            ClassScheduleView(fixtureSchedule: ClassScheduleUIFixture.schedule, defaults: Self.defaults)
+            ClassScheduleView(
+                fixtureSchedule: ClassScheduleUIFixture.scenario == "unavailable" ? nil : ClassScheduleUIFixture.schedule,
+                defaults: Self.defaults)
         }
     }
 }

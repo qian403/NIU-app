@@ -157,8 +157,24 @@ struct ClassScheduleWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            guard active else { return }
+            handleNavigationError(error)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            handleNavigationError(error)
+        }
+
+        /// A navigation replaced by a newer one is not a failure: WebKit reports it as cancelled,
+        /// or as "frame load interrupted" (WebKitErrorDomain 102). The load timeout covers the rest.
+        private func handleNavigationError(_ error: Error) {
+            let nsError = error as NSError
+            if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
+            if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return }
             finish(.failure("網路連線失敗：\(error.localizedDescription)"))
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            finish(.failure("課表網頁已中斷，請稍後再試"))
         }
 
         // MARK: WKUIDelegate – JS alerts
