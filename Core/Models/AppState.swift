@@ -22,6 +22,7 @@ final class AppState: ObservableObject {
     @Published private(set) var didExplicitlyLogout: Bool = false
     private var isRefreshingProfile = false
     private var lastNotificationForegroundRefresh: Date?
+    private var authenticationRefresh: Task<Void, Never>?
     private var notificationObservers: [NSObjectProtocol] = []
 
     init() {
@@ -65,7 +66,7 @@ final class AppState: ObservableObject {
         MoodleSessionManager.shared.fetchEUNILink()
         print("[App] 使用者已登入")
         Task { await UsageHeartbeatClient.shared.report() }
-        Task { await refreshNotificationSchedules() }
+        refreshNotificationSchedulesAfterAuthentication()
         
         if mergedUser.department?.nilIfEmpty == nil || mergedUser.grade?.nilIfEmpty == nil {
             Task { await refreshProfileIfNeeded(force: true) }
@@ -80,6 +81,8 @@ final class AppState: ObservableObject {
         NativeMailViewModel.shared.reset()
         LiveActivityRemoteClient.shared.disable()
         NotificationScheduler.shared.invalidateSession()
+        lastNotificationForegroundRefresh = nil
+        authenticationRefresh = nil
         isLoggingOut = true
         UserDefaults.standard.set(true, forKey: "app.logoutCleanupPending")
         currentUser = nil
@@ -148,7 +151,7 @@ final class AppState: ObservableObject {
             if SSOEUNISettings.shared.euniFullURL == nil {
                 MoodleSessionManager.shared.fetchEUNILink()
             }
-            Task { await refreshNotificationSchedules() }
+            refreshNotificationSchedulesAfterAuthentication()
             Task { await refreshProfileIfNeeded() }
         }
     }
@@ -265,13 +268,28 @@ final class AppState: ObservableObject {
         }
     }
 
-    func refreshNotificationSchedules() async {
-        guard isAuthenticated, let session = UserDefaults.standard.string(forKey: StorageKeys.authSessionID) else { return }
+    /// Launch and login are usually followed at once by the scene becoming active, which waits
+    /// for this refresh and only repeats it when it did not complete.
+    private func refreshNotificationSchedulesAfterAuthentication() {
+        lastNotificationForegroundRefresh = nil
+        let session = UserDefaults.standard.string(forKey: StorageKeys.authSessionID)
+        authenticationRefresh = Task {
+            let started = Date()
+            guard await refreshNotificationSchedules(), isAuthenticated,
+                  UserDefaults.standard.string(forKey: StorageKeys.authSessionID) == session else { return }
+            lastNotificationForegroundRefresh = started
+        }
+    }
+
+    /// Returns whether every enabled category was refreshed.
+    @discardableResult
+    func refreshNotificationSchedules() async -> Bool {
+        guard isAuthenticated, let session = UserDefaults.standard.string(forKey: StorageKeys.authSessionID) else { return false }
         await refreshClassLiveActivitiesIfNeeded()
-        guard isAuthenticated, UserDefaults.standard.string(forKey: StorageKeys.authSessionID) == session else { return }
+        guard isAuthenticated, UserDefaults.standard.string(forKey: StorageKeys.authSessionID) == session else { return false }
         ClassLiveActivityBackgroundRefreshCoordinator.shared.scheduleIfNeeded()
         let credentials = LoginRepository.shared.getSavedCredentials()
-        await NotificationScheduler.shared.scheduleAll(
+        return await NotificationScheduler.shared.scheduleAll(
             settings: notificationSettings,
             username: credentials?.username ?? "",
             password: credentials?.password ?? ""
@@ -301,6 +319,7 @@ final class AppState: ObservableObject {
         ClassLiveActivityCoordinator.shared.setForeground(true)
         await refreshClassLiveActivitiesIfNeeded()
         ClassLiveActivityBackgroundRefreshCoordinator.shared.scheduleIfNeeded()
+        await authenticationRefresh?.value
         if lastNotificationForegroundRefresh.map({ Date().timeIntervalSince($0) >= 300 }) ?? true {
             lastNotificationForegroundRefresh = Date()
             await refreshNotificationSchedules()
@@ -434,6 +453,7 @@ private final class NotificationScheduler {
     private let classReminderPrefix = "notify.class."
     private let classScheduleCacheKey = "classSchedule.v2.cachedData"
     var statusChanged: (String) -> Void = { _ in }
+    private var eventsLoaded = false
     private lazy var reconciler: EventReminderScheduler = {
         let scheduler = EventReminderScheduler(center: SystemReminderNotificationCenter(), session: {
             UserDefaults.standard.string(forKey: StorageKeys.authSessionID)
@@ -441,11 +461,14 @@ private final class NotificationScheduler {
             UserDefaults.standard.data(forKey: "app.notification.eventCache")
         }, saveCache: { data in
             UserDefaults.standard.set(data, forKey: "app.notification.eventCache")
-        }, events: {
-            try await EventRegistrationClient.shared.appliedEvents().map {
+        }, events: { [weak self] in
+            self?.eventsLoaded = false
+            let records = try await EventRegistrationClient.shared.appliedEvents().map {
                 EventReminderRecord(id: $0.eventSerialID, title: $0.name, eventTime: $0.eventTime,
                                     registrationState: $0.state, eventState: $0.event_state)
             }
+            self?.eventsLoaded = true
+            return records
         })
         scheduler.statusChanged = { [weak self] in self?.statusChanged($0) }
         return scheduler
@@ -473,17 +496,35 @@ private final class NotificationScheduler {
         center.removeAllDeliveredNotifications()
     }
 
-    func scheduleAll(settings: NotificationSettings, username: String, password: String) async {
+    /// Returns whether every enabled category was read. Sources are not reached when notifications
+    /// are not authorized or a newer refresh takes over.
+    func scheduleAll(settings: NotificationSettings, username: String, password: String) async -> Bool {
         var enabled = Set<ManagedNotificationCategory>()
         if settings.eventReminderEnabled { enabled.insert(.event) }
         if settings.assignmentDeadlineEnabled { enabled.insert(.assignment) }
         if settings.academicCalendarEnabled { enabled.insert(.calendar) }
         if settings.classReminderEnabled { enabled.insert(.class) }
+        var loaded = Set<ManagedNotificationCategory>()
+        eventsLoaded = false
         await reconciler.refresh(enabled: enabled, lead: settings.eventReminderLeadTime, sources: [
-            .assignment: { try await self.scheduleAssignmentDeadlines(username: username, password: password) },
-            .calendar: { try await self.scheduleAcademicCalendarEvents() },
-            .class: { try self.scheduleClassReminders() }
+            .assignment: {
+                let values = try await self.scheduleAssignmentDeadlines(username: username, password: password)
+                loaded.insert(.assignment)
+                return values
+            },
+            .calendar: {
+                let values = try await self.scheduleAcademicCalendarEvents()
+                loaded.insert(.calendar)
+                return values
+            },
+            .class: {
+                // Local cache only: a missing timetable is retried by classScheduleDidUpdate.
+                loaded.insert(.class)
+                return try self.scheduleClassReminders()
+            }
         ])
+        if eventsLoaded { loaded.insert(.event) }
+        return enabled.isSubset(of: loaded)
     }
 
     private func scheduleAssignmentDeadlines(username: String, password: String) async throws -> [ManagedNotification] {
@@ -494,13 +535,14 @@ private final class NotificationScheduler {
         }
         try Task.checkCancellation()
         let courses = try await MoodleService.shared.fetchCourses()
-        var allAssignments: [(courseName: String, assignment: MoodleAssignment)] = []
-        for course in courses {
-            try Task.checkCancellation()
-            let assignments = try await MoodleService.shared.fetchAssignments(courseId: course.id)
-            for assignment in assignments {
-                allAssignments.append((course.cleanName, assignment))
-            }
+        try Task.checkCancellation()
+        // One POST for every course. Failures throw, so existing reminders stay scheduled;
+        // only courses Moodle itself names as inaccessible are left out.
+        let assignments = try await MoodleService.shared.fetchUpcomingAssignments(courseIDs: courses.map(\.id))
+        let byCourse = Dictionary(grouping: assignments, by: \.course)
+        // Keep the course list's order; Moodle may answer in another one.
+        let allAssignments = courses.flatMap { course in
+            (byCourse[course.id] ?? []).map { (courseName: course.cleanName, assignment: $0) }
         }
 
         let now = Date()
