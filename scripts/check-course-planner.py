@@ -423,8 +423,10 @@ assert "static let baseURL = URL(string: \"https://raw.githubusercontent.com/win
 for forbidden in ["StorageKeys.username", "StorageKeys.password", "Keychain", "authSessionID", "print("]:
     assert forbidden not in feature_sources, forbidden
 home = (ROOT / "Features/Home/Views/HomeView.swift").read_text()
-cards = home[home.index("    private var featureCards:"):home.index("private struct HomeToolsView")]
-assert cards.index("destination: .mail") < cards.index("destination: .coursePlanner") < cards.index("destination: .enrollmentCertificate")
+features = home[home.index("private enum HomeFeatures"):]
+features = features[:features.index("\n}")]
+group = features[features.index('"課業"'):].split("]", 1)[0]
+assert group.count("destination: .coursePlanner)") == features.count("destination: .coursePlanner)") == 1, "選課試排 is listed once, in 課業"
 assert "case .coursePlanner: CoursePlannerView()" in home
 assert "plannerInbox.pending" in home
 root_view = (ROOT / "App/RootView.swift").read_text()
@@ -441,4 +443,4 @@ project = (ROOT / "NIU-App.xcodeproj/project.pbxproj").read_text()
 for path in BASE.rglob("*.swift"):
     relative = path.relative_to(ROOT).as_posix()
     assert project.count(f"/* {relative} in Sources */") == 2, relative
-print("PASS: single data source constant, no account data, home entry after 校園信箱, link routing, lazy paging, 44 pt targets, DEBUG fixture, project membership")
+print("PASS: single data source constant, no account data, home entry in 課業, link routing, lazy paging, 44 pt targets, DEBUG fixture, project membership")

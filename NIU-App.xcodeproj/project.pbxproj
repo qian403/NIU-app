@@ -157,6 +157,8 @@
 		C0ED00010000000000000001 /* Features/Home/Services/CreditsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0ED00020000000000000001 /* Features/Home/Services/CreditsStore.swift */; };
 		C0ED00010000000000000002 /* Features/Home/ViewModels/CreditsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0ED00020000000000000002 /* Features/Home/ViewModels/CreditsViewModel.swift */; };
 		C0ED00010000000000000003 /* Features/Home/Views/SpecialThanksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0ED00020000000000000003 /* Features/Home/Views/SpecialThanksView.swift */; };
+		C0ED0001000000000000A101 /* Features/Home/Views/HomeUpcomingSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0ED0002000000000000A101 /* Features/Home/Views/HomeUpcomingSection.swift */; };
+		C0ED0001000000000000A102 /* Features/Home/Fixtures/HomeUIFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0ED0002000000000000A102 /* Features/Home/Fixtures/HomeUIFixture.swift */; };
 		C0ED00010000000000000004 /* app-content/credits.json in Resources */ = {isa = PBXBuildFile; fileRef = C0ED00020000000000000004 /* app-content/credits.json */; };
 		C77CCBED4BDC0A50ED31765A /* Features/AcademicCalendar/Views/CalendarEventCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BEA8B4D9DCD926050361DB7 /* Features/AcademicCalendar/Views/CalendarEventCard.swift */; };
 		CA1E00010000000000000001 /* NIU-LiveActivities/AcademicCalendarStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1E00020000000000000001 /* NIU-LiveActivities/AcademicCalendarStore.swift */; };
@@ -434,6 +436,8 @@
 		C0ED00020000000000000001 /* Features/Home/Services/CreditsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Home/Services/CreditsStore.swift; sourceTree = SOURCE_ROOT; };
 		C0ED00020000000000000002 /* Features/Home/ViewModels/CreditsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Home/ViewModels/CreditsViewModel.swift; sourceTree = SOURCE_ROOT; };
 		C0ED00020000000000000003 /* Features/Home/Views/SpecialThanksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Home/Views/SpecialThanksView.swift; sourceTree = SOURCE_ROOT; };
+		C0ED0002000000000000A101 /* Features/Home/Views/HomeUpcomingSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Home/Views/HomeUpcomingSection.swift; sourceTree = SOURCE_ROOT; };
+		C0ED0002000000000000A102 /* Features/Home/Fixtures/HomeUIFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/Home/Fixtures/HomeUIFixture.swift; sourceTree = SOURCE_ROOT; };
 		C0ED00020000000000000004 /* app-content/credits.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "app-content/credits.json"; sourceTree = SOURCE_ROOT; };
 		CA1E00020000000000000001 /* NIU-LiveActivities/AcademicCalendarStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NIU-LiveActivities/AcademicCalendarStore.swift"; sourceTree = SOURCE_ROOT; };
 		CA1E00020000000000000099 /* NIU-LiveActivities/DeviceUserAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NIU-LiveActivities/DeviceUserAgent.swift"; sourceTree = SOURCE_ROOT; };
@@ -574,6 +578,8 @@
 				CA1E00020000000000000002 /* Resources/AcademicCalendar */,
 				C0ED00020000000000000004 /* app-content/credits.json */,
 				C0ED00020000000000000003 /* Features/Home/Views/SpecialThanksView.swift */,
+				C0ED0002000000000000A101 /* Features/Home/Views/HomeUpcomingSection.swift */,
+				C0ED0002000000000000A102 /* Features/Home/Fixtures/HomeUIFixture.swift */,
 				C0ED00020000000000000002 /* Features/Home/ViewModels/CreditsViewModel.swift */,
 				C0ED00020000000000000001 /* Features/Home/Services/CreditsStore.swift */,
 				10D1F8742F80C57900034946 /* Frameworks */,
@@ -1363,6 +1369,8 @@
 				CA1E00010000000000000099 /* NIU-LiveActivities/DeviceUserAgent.swift in Sources */,
 				CA1E00030000000000000001 /* NIU-LiveActivities/AcademicWeekResolver.swift in Sources */,
 				C0ED00010000000000000003 /* Features/Home/Views/SpecialThanksView.swift in Sources */,
+				C0ED0001000000000000A101 /* Features/Home/Views/HomeUpcomingSection.swift in Sources */,
+				C0ED0001000000000000A102 /* Features/Home/Fixtures/HomeUIFixture.swift in Sources */,
 				C0ED00010000000000000002 /* Features/Home/ViewModels/CreditsViewModel.swift in Sources */,
 				C0ED00010000000000000001 /* Features/Home/Services/CreditsStore.swift in Sources */,
 				10A32DB82F431F630009BB45 /* MinimalCard.swift in Sources */,

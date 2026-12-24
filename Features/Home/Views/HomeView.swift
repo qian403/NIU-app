@@ -3,7 +3,7 @@ import SwiftUI
 private enum HomeDestination: Hashable {
     case settings, moodle, classSchedule, library, academicCalendar, attendance
     case eventRegistration, gradeHistory, graduationThreshold, mail, enrollmentCertificate, scholarships, postalQuery, libraryEquipment
-    case tools, leaveApplication, lunchPicker, campusMap, scheduleExchange, libraryCatalog, parking, coursePlanner
+    case leaveApplication, lunchPicker, campusMap, scheduleExchange, libraryCatalog, parking, coursePlanner
 
     init(_ destination: CampusDestination) {
         switch destination {
@@ -23,15 +23,76 @@ private struct HomeRoute: Hashable {
     var requestID: UUID?
 }
 
+private struct HomeFeature: Identifiable {
+    let title: String
+    let icon: String
+    let destination: HomeDestination
+
+    var id: HomeDestination { destination }
+
+    /// 格子放不下的完整名稱，供 VoiceOver 朗讀。
+    var fullName: String {
+        switch destination {
+        case .classSchedule: "我的課表"
+        case .academicCalendar: "學年度行事曆"
+        case .gradeHistory: "成績查詢"
+        case .parking: "停車位申請"
+        case .mail: "校園信箱"
+        case .postalQuery: "郵件包裹查詢"
+        case .lunchPicker: "午餐吃什麼"
+        default: title
+        }
+    }
+}
+
+private enum HomeFeatures {
+    static let common = [
+        HomeFeature(title: "M 園區", icon: "graduationcap.fill", destination: .moodle),
+        HomeFeature(title: "課表", icon: "tablecells.fill", destination: .classSchedule),
+        HomeFeature(title: "行事曆", icon: "calendar", destination: .academicCalendar),
+        HomeFeature(title: "成績", icon: "chart.bar.fill", destination: .gradeHistory)
+    ]
+
+    static let groups: [(title: String, color: Color, features: [HomeFeature])] = [
+        ("課業", .indigo, [
+            HomeFeature(title: "畢業門檻", icon: "checkmark.seal.fill", destination: .graduationThreshold),
+            HomeFeature(title: "選課試排", icon: "list.bullet.rectangle.fill", destination: .coursePlanner),
+            HomeFeature(title: "課表好友", icon: "person.2.fill", destination: .scheduleExchange),
+            HomeFeature(title: "在學證明", icon: "doc.text.fill", destination: .enrollmentCertificate)
+        ]),
+        ("申請", .green, [
+            HomeFeature(title: "請假", icon: "calendar.badge.clock", destination: .leaveApplication),
+            HomeFeature(title: "獎助學金", icon: "dollarsign.circle.fill", destination: .scholarships),
+            HomeFeature(title: "活動報名", icon: "ticket.fill", destination: .eventRegistration),
+            HomeFeature(title: "停車位", icon: "car.fill", destination: .parking)
+        ]),
+        ("校園生活", .orange, [
+            HomeFeature(title: "信箱", icon: "envelope.fill", destination: .mail),
+            HomeFeature(title: "館藏查詢", icon: "books.vertical.fill", destination: .libraryCatalog),
+            HomeFeature(title: "設備租借", icon: "display", destination: .libraryEquipment),
+            HomeFeature(title: "郵件包裹", icon: "shippingbox.fill", destination: .postalQuery),
+            HomeFeature(title: "校園地圖", icon: "map.fill", destination: .campusMap),
+            HomeFeature(title: "午餐", icon: "fork.knife", destination: .lunchPicker)
+        ])
+    ]
+}
+
+private struct HomePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.55 : 1)
+    }
+}
+
 struct HomeView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var router: CampusRouter
     @ObservedObject private var plannerInbox = CoursePlannerInbox.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var scheduleViewModel = ClassScheduleViewModel()
     @State private var navigationPath = NavigationPath()
-    @State private var animateIn = true
+    @State private var refreshRequest = 0
     @AppStorage("home.isNameMasked") private var isNameMasked = false
     @State private var nameScrambleRequest: UUID?
     @State private var scrambledName: String?
@@ -55,49 +116,66 @@ struct HomeView: View {
     }
 
     // Today's courses state
-    @State private var relevantPeriods: [(period: ClassPeriod, course: CourseInfo)] = []
+    @State private var relevantSessions: [ScheduleSession] = []
     @State private var todayHasAnyClasses = false
-    @State private var isLoadingCourses = false
+    @State private var hasSchedule = false
+    @State private var today = HomeView.now
+
+    private static let cardShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+    private static let surface = Color(.secondarySystemGroupedBackground)
+
+    private static var now: Date {
+        #if DEBUG
+        if HomeUIFixture.requested { return HomeUIFixture.now }
+        #endif
+        return Date()
+    }
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
             ZStack {
-                LinearGradient(
-                    colors: [
-                        Color(.systemBackground),
-                        Color(.systemGroupedBackground)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea()
-
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: Theme.Spacing.large) {
+                    VStack(alignment: .leading, spacing: 28) {
                         headerSection
-                            .padding(.horizontal, Theme.Spacing.large)
-                            .padding(.top, Theme.Spacing.medium)
 
-                        welcomeSection
-                            .padding(.horizontal, Theme.Spacing.large)
+                        VStack(spacing: 20) {
+                            HStack(spacing: Theme.Spacing.small) {
+                                primaryAction("快速點名", icon: "qrcode.viewfinder", route: HomeRoute(destination: .attendance), isProminent: true)
+                                primaryAction("圖書館通行碼", icon: "barcode", route: HomeRoute(destination: .library), isProminent: false)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
 
-                        schedulePreview
-                            .padding(.horizontal, Theme.Spacing.large)
+                            featureGrid(HomeFeatures.common, color: .accentColor)
+                        }
 
-                        quickAttendanceEntry
-                            .padding(.horizontal, Theme.Spacing.large)
+                        section("今日課程") { scheduleCard }
 
-                        featureCards
-                            .padding(.horizontal, Theme.Spacing.large)
+                        HomeUpcomingSection(refreshRequest: refreshRequest)
 
-                        Spacer()
+                        ForEach(HomeFeatures.groups, id: \.title) { group in
+                            section(group.title) { featureGrid(group.features, color: group.color) }
+                        }
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.top, Theme.Spacing.xsmall)
                     .padding(.bottom, Theme.Spacing.large)
                 }
+                #if DEBUG
+                .defaultScrollAnchor(HomeUIFixture.startsAtBottom ? .bottom : nil)
+                #endif
                 .refreshable {
+                    refreshRequest += 1
+                    #if DEBUG
+                    if HomeUIFixture.requested { return }
+                    #endif
                     await scheduleViewModel.refreshAndWait()
                     loadTodayCourses()
                 }
+                // 導覽列隱藏時，避免捲動內容與狀態列重疊。
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    Color.clear.frame(height: 0).background(Theme.Colors.groupedBackground)
+                }
+                .background(Theme.Colors.groupedBackground)
 
                 if scheduleViewModel.showWebView {
                     let generation = scheduleViewModel.loadGeneration
@@ -142,6 +220,9 @@ struct HomeView: View {
         }
         .onAppear {
             loadTodayCourses()
+            #if DEBUG
+            if HomeUIFixture.requested { return }
+            #endif
             if scheduleViewModel.loadState == .idle {
                 scheduleViewModel.loadSchedule()
             }
@@ -149,8 +230,22 @@ struct HomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: .classScheduleDidUpdate)) { _ in
             loadTodayCourses()
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            loadTodayCourses()
+        }
         .task {
+            #if DEBUG
+            if HomeUIFixture.requested { return }
+            #endif
             await appState.refreshProfileIfNeeded()
+        }
+        .task {
+            // 停留在首頁時，讓「上課中／下一堂」在整分跟著時間更新。
+            while !Task.isCancelled {
+                let seconds = Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 60)
+                do { try await Task.sleep(for: .seconds(60 - seconds)) } catch { return }
+                loadTodayCourses()
+            }
         }
     }
 
@@ -176,7 +271,6 @@ struct HomeView: View {
         case .enrollmentCertificate: EnrollmentCertificateView()
         case .scholarships: ScholarshipsEntryView()
         case .postalQuery: PostalQueryView()
-        case .tools: HomeToolsView()
         case .lunchPicker: LunchPickerView()
         case .campusMap: CampusMapView()
         case .leaveApplication: LeaveRecordsView()
@@ -187,56 +281,31 @@ struct HomeView: View {
 
     // MARK: - Load Today's Courses
 
-    private static let weekdayNames = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
     private static let cacheKey = "classSchedule.v2.cachedData"
 
     private func loadTodayCourses() {
-        isLoadingCourses = true
-        if let data = UserDefaults.standard.data(forKey: Self.cacheKey),
-           let cached = try? JSONDecoder().decode(ClassSchedule.self, from: data) {
-            let schedule = cached.withCustomCourses(from: UserDefaults(suiteName: "group.dev.chien.niuapp"), weekContaining: Date())
-            let extracted = extractRelevantPeriods(from: schedule)
-            relevantPeriods = extracted.relevant
-            todayHasAnyClasses = extracted.todayHasAnyClasses
-        } else {
-            relevantPeriods = []
-            todayHasAnyClasses = false
-        }
-        isLoadingCourses = false
+        today = Self.now
+        let schedule = currentSchedule()
+        hasSchedule = schedule != nil
+        let sessions = schedule?.sessions(on: today) ?? []
+        todayHasAnyClasses = !sessions.isEmpty
+        // 連堂併成一列；中途換教室則分開，才不會顯示前一節的教室。
+        let blocks = Dictionary(grouping: sessions, by: \.classroom).values
+            .flatMap { $0.mergedConsecutiveCourses().map(\.session) }
+            .sorted { $0.start < $1.start }
+        relevantSessions = [
+            blocks.first { $0.start <= today && today < $0.end },
+            blocks.first { $0.start > today }
+        ].compactMap { $0 }
     }
 
-    private func extractRelevantPeriods(from schedule: ClassSchedule) -> (relevant: [(period: ClassPeriod, course: CourseInfo)], todayHasAnyClasses: Bool) {
-        let weekday = ScheduleClock.calendar.component(.weekday, from: Date())
-        let mondayBased = (weekday + 5) % 7
-        guard mondayBased < Self.weekdayNames.count else { return ([], false) }
-        let todayName = Self.weekdayNames[mondayBased]
-        guard let colIndex = schedule.dayHeaders.firstIndex(of: todayName) else { return ([], false) }
-
-        let todaysAll = schedule.periods.compactMap { period -> (period: ClassPeriod, course: CourseInfo)? in
-            guard let course = period.course(for: colIndex) else { return nil }
-            return (period, course)
-        }
-
-        let now = ScheduleClock.calendar.dateComponents([.hour, .minute], from: Date())
-        let nowMinutes = (now.hour ?? 0) * 60 + (now.minute ?? 0)
-
-        let notEnded = todaysAll.filter { item in
-            guard let end = item.period.endMinutes else { return false }
-            return end > nowMinutes
-        }
-
-        var result: [(period: ClassPeriod, course: CourseInfo)] = []
-        if let current = notEnded.first(where: { $0.period.isCurrentPeriod }) {
-            result.append(current)
-        }
-        if let next = notEnded.first(where: {
-            guard let start = $0.period.startMinutes else { return false }
-            return start > nowMinutes
-        }) {
-            result.append(next)
-        }
-
-        return (result, !todaysAll.isEmpty)
+    private func currentSchedule() -> ClassSchedule? {
+        #if DEBUG
+        if HomeUIFixture.requested { return HomeUIFixture.schedule }
+        #endif
+        guard let data = UserDefaults.standard.data(forKey: Self.cacheKey),
+              let cached = try? JSONDecoder().decode(ClassSchedule.self, from: data) else { return nil }
+        return cached.withCustomCourses(from: UserDefaults(suiteName: "group.dev.chien.niuapp"), weekContaining: Date())
     }
 
     // MARK: - Header Section
@@ -288,9 +357,10 @@ struct HomeView: View {
         })
     }
 
-    private func animatedHomeName(font: Font) -> some View {
+    private var animatedHomeName: some View {
+        let font = Font.largeTitle.bold()
         // The resolved name reserves space and is the only name exposed to VoiceOver.
-        Text(homeDisplayName)
+        return Text(homeDisplayName)
             .font(font)
             .foregroundStyle(scrambledName == nil ? Theme.Colors.label : Color.clear)
             .overlay(alignment: .leading) {
@@ -312,517 +382,212 @@ struct HomeView: View {
             .accessibilityLabel(homeDisplayName)
     }
 
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = ScheduleClock.calendar
+        formatter.timeZone = ScheduleClock.calendar.timeZone
+        formatter.locale = Locale(identifier: "zh_TW")
+        formatter.dateFormat = "M月d日 EEEE"
+        return formatter
+    }()
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = ScheduleClock.calendar
+        formatter.timeZone = ScheduleClock.calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+
+    private var affiliation: String {
+        [appState.currentUser?.department.map(normalizedDepartment), appState.currentUser?.grade]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
     private var headerSection: some View {
         HStack {
-            NavigationLink(value: HomeRoute(destination: .settings)) {
-                HStack(spacing: Theme.Spacing.small) {
-                    NIUAvatar(homeDisplayName, size: .small)
-                    VStack(alignment: .leading, spacing: 2) {
-                        animatedHomeName(font: .system(size: 14, weight: .semibold))
-                        Text("國立宜蘭大學")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color(.tertiaryLabel))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(Self.dateFormatter.string(from: today))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: Theme.Spacing.xxsmall) {
+                    animatedHomeName
+                        .layoutPriority(1)
+
+                    Button(action: toggleNameMask) {
+                        Image(systemName: isNameMasked ? "eye.slash" : "eye")
+                            .font(.system(size: 17))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(HomePressStyle())
+                    .accessibilityLabel(isNameMasked ? "顯示完整姓名" : "隱藏完整姓名")
+                    .accessibilityValue(isNameMasked ? "姓名已打碼" : "姓名完整顯示")
                 }
-                .contentShape(Rectangle())
+
+                // 系所年級可能稍後才取得，先保留一行，下方按鈕才不會位移。
+                Text(affiliation.isEmpty ? " " : affiliation)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    .accessibilityHidden(affiliation.isEmpty)
             }
-            .buttonStyle(.plain)
 
             Spacer()
 
             NavigationLink(value: HomeRoute(destination: .settings)) {
-                iconButtonAppearance("gearshape")
+                Image(systemName: "gearshape")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 44, height: 44)
+                    .background(Self.surface, in: Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(HomePressStyle())
             .accessibilityLabel("設定")
         }
     }
 
-    private func iconButtonAppearance(_ icon: String) -> some View {
-        Image(systemName: icon)
-            .font(.system(size: 18, weight: .medium))
-            .foregroundStyle(Color.accentColor)
-            .frame(width: 44, height: 44)
-            .background(Circle().fill(Color.accentColor.opacity(0.12)))
-    }
+    // MARK: - Features
 
-    // MARK: - Welcome Section
-
-    private var welcomeSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
-            Text("Welcome back,")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Color(.secondaryLabel))
-                .opacity(animateIn ? 1 : 0)
-                .animation(Theme.Animation.fast.delay(0.3), value: animateIn)
-
-            HStack(spacing: Theme.Spacing.xxsmall) {
-                animatedHomeName(font: .system(size: 32, weight: .bold))
-                    .layoutPriority(1)
-
-                Button {
-                    toggleNameMask()
-                } label: {
-                    Image(systemName: isNameMasked ? "eye.slash" : "eye")
-                        .font(.callout.weight(.regular))
-                        .foregroundStyle(Theme.Colors.secondaryLabel.opacity(0.65))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isNameMasked ? "顯示完整姓名" : "隱藏完整姓名")
-                .accessibilityValue(isNameMasked ? "姓名已打碼" : "姓名完整顯示")
+    private func primaryAction(_ title: String, icon: String, route: HomeRoute, isProminent: Bool) -> some View {
+        NavigationLink(value: route) {
+            VStack(alignment: .leading, spacing: 14) {
+                Image(systemName: icon)
+                    .font(.system(size: 26, weight: .medium))
+                    .frame(width: 30, height: 30)
+                Text(title)
+                    .font(.headline)
+                    .multilineTextAlignment(.leading)
             }
-            .opacity(animateIn ? 1 : 0)
-            .animation(Theme.Animation.fast.delay(0.4), value: animateIn)
-
-            if let user = appState.currentUser {
-                HStack(spacing: Theme.Spacing.medium) {
-                    if let department = user.department {
-                        InfoChip(
-                            icon: "building.2",
-                            title: normalizedDepartment(from: department)
-                        )
-                    }
-
-                    if let grade = user.grade {
-                        InfoChip(
-                            icon: "calendar",
-                            title: grade
-                        )
-                    }
-                }
-                .opacity(animateIn ? 1 : 0)
-                .animation(Theme.Animation.fast.delay(0.5), value: animateIn)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    // MARK: - Schedule Preview
-
-    private var schedulePreview: some View {
-        VStack(spacing: Theme.Spacing.medium) {
-            HStack {
-                Text("今日課程")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(Color(.label))
-
-                Spacer()
-
-                Button("查看全部") {
-                    navigationPath.append(HomeRoute(destination: .classSchedule))
-                }
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Color.accentColor)
-            }
-
-            if relevantPeriods.isEmpty && !isLoadingCourses {
-                emptyScheduleCard
-            } else if !relevantPeriods.isEmpty {
-                relevantPeriodsList
-            } else {
-                loadingCard
-            }
-        }
-        .opacity(animateIn ? 1 : 0)
-        .animation(Theme.Animation.fast.delay(0.6), value: animateIn)
-    }
-
-    private var emptyScheduleCard: some View {
-        NIUGlassCard {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(todayHasAnyClasses ? "今天的課程都結束了" : "今天沒有安排課程")
-                        .font(.system(size: 17, weight: .semibold))
-                    Text(todayHasAnyClasses ? "好好休息一下吧 🎉" : "可以安排自己的時間 🌤️")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color(.secondaryLabel))
-                }
-                Spacer()
-                Image(systemName: todayHasAnyClasses ? "sun.max.fill" : "calendar.badge.minus")
-                    .font(.system(size: 32, weight: .ultraLight))
-                    .foregroundStyle(todayHasAnyClasses ? .orange.opacity(0.5) : .blue.opacity(0.45))
-            }
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    private var loadingCard: some View {
-        NIUGlassCard {
-            HStack {
-                ProgressView()
-                    .scaleEffect(0.8)
-                Text("載入課表...")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Color(.secondaryLabel))
-                Spacer()
-            }
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    private var relevantPeriodsList: some View {
-        VStack(spacing: Theme.Spacing.xsmall) {
-            ForEach(Array(relevantPeriods.enumerated()), id: \.offset) { _, item in
-                todayCourseRow(period: item.period, course: item.course)
-            }
-        }
-    }
-
-    private func todayCourseRow(period: ClassPeriod, course: CourseInfo) -> some View {
-        let isCurrent = period.isCurrentPeriod
-
-        return Button {
-            navigationPath.append(HomeRoute(destination: .classSchedule))
-        } label: {
-            HStack(spacing: Theme.Spacing.small) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(isCurrent ? Color.accentColor : Color(.separator))
-                    .frame(width: 3, height: 40)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        if isCurrent {
-                            Text("上課中")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(Color.accentColor))
-                        } else {
-                            Text("下一堂")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color(.secondaryLabel))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(Color(.tertiarySystemFill)))
-                        }
-                        Text(period.timeRange)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color(.tertiaryLabel))
-                    }
-
-                    Text(course.name)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Color(.label))
-                        .lineLimit(1)
-
-                    if let classroom = course.classroom, !classroom.isEmpty {
-                        HStack(spacing: 3) {
-                            Image(systemName: "mappin")
-                                .font(.system(size: 10))
-                            Text(classroom)
-                                .font(.system(size: 12))
-                        }
-                        .foregroundStyle(Color(.tertiaryLabel))
-                    }
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color(.tertiaryLabel))
-            }
-            .padding(.horizontal, Theme.Spacing.small)
-            .padding(.vertical, Theme.Spacing.small)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.CornerRadius.small, style: .continuous)
-                    .fill(isCurrent ? Color.accentColor.opacity(0.06) : Color(.tertiarySystemFill))
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Feature Cards
-
-    private var quickAttendanceEntry: some View {
-        NavigationLink(value: HomeRoute(destination: .attendance)) {
-            HStack(spacing: Theme.Spacing.medium) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.12))
-                        .frame(width: 56, height: 56)
-
-                    Image(systemName: "qrcode.viewfinder")
-                        .font(.system(size: 27, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Moodle 快速點名")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(Color(.label))
-                    Text("掃描課堂 QR Code 完成簽到")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color(.secondaryLabel))
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color(.tertiaryLabel))
-            }
+            .foregroundStyle(isProminent ? Color.white : Color.primary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(Theme.Spacing.medium)
-            .adaptiveGlass(
-                interactive: true,
-                in: RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
-            )
+            .background(isProminent ? Color.accentColor : Self.surface, in: Self.cardShape)
         }
-        .buttonStyle(.plain)
-        .opacity(animateIn ? 1 : 0)
-        .animation(Theme.Animation.fast.delay(0.65), value: animateIn)
+        .buttonStyle(HomePressStyle())
+        .accessibilityLabel(title)
     }
 
-    private var featureCards: some View {
-        VStack(spacing: Theme.Spacing.medium) {
-            LazyVGrid(columns: [
-                GridItem(.flexible(), spacing: Theme.Spacing.medium),
-                GridItem(.flexible(), spacing: Theme.Spacing.medium)
-            ], spacing: Theme.Spacing.medium) {
-                FeatureCard(
-                    icon: "graduationcap.fill",
-                    title: "M 園區",
-                    subtitle: "課程、公告與作業",
-                    color: .blue,
-                    destination: .moodle
-                )
-
-                FeatureCard(
-                    icon: "tablecells",
-                    title: "我的課表",
-                    subtitle: "查看每週課程安排",
-                    color: .purple,
-                    destination: .classSchedule
-                )
-
-                FeatureCard(
-                    icon: "person.2.fill",
-                    title: "課表好友",
-                    subtitle: "看好友有沒有空、揪團找空堂",
-                    color: .pink,
-                    destination: .scheduleExchange
-                )
-
-                FeatureCard(
-                    icon: "qrcode",
-                    title: "圖書館通行碼",
-                    subtitle: "門禁 QR Code 與借書條碼",
-                    color: .indigo,
-                    destination: .library
-                )
-
-                FeatureCard(
-                    icon: "calendar",
-                    title: "學年度行事曆",
-                    subtitle: "查看學期重要日程",
-                    color: .orange,
-                    destination: .academicCalendar
-                )
-
-                FeatureCard(
-                    icon: "calendar.badge.plus",
-                    title: "活動報名",
-                    subtitle: "參加校園活動",
-                    color: .green,
-                    destination: .eventRegistration
-                )
-
-                FeatureCard(
-                    icon: "chart.bar.doc.horizontal",
-                    title: "成績查詢",
-                    subtitle: "歷年成績與 GPA",
-                    color: .orange,
-                    destination: .gradeHistory
-                )
-
-                FeatureCard(
-                    icon: "checkmark.seal",
-                    title: "畢業門檻",
-                    subtitle: "多元時數、英文、體適能",
-                    color: .teal,
-                    destination: .graduationThreshold
-                )
-
-                FeatureCard(
-                    icon: "envelope.fill",
-                    title: "校園信箱",
-                    subtitle: "收發郵件、回覆與附件",
-                    color: .blue,
-                    destination: .mail
-                )
-
-                FeatureCard(
-                    icon: "list.bullet.rectangle.portrait",
-                    title: "選課試排",
-                    subtitle: "下學期課程、衝堂與學分",
-                    color: .purple,
-                    destination: .coursePlanner
-                )
-
-                FeatureCard(
-                    icon: "doc.text",
-                    title: "在學證明",
-                    subtitle: "註冊查詢、顯示與列印",
-                    color: .cyan,
-                    destination: .enrollmentCertificate
-                )
-
-                FeatureCard(
-                    icon: "dollarsign.circle",
-                    title: "獎助學金",
-                    subtitle: "公告、申請與補助紀錄",
-                    color: .green,
-                    destination: .scholarships
-                )
-
-                FeatureCard(
-                    icon: "calendar.badge.clock",
-                    title: "請假",
-                    subtitle: "我的假單、申請、修改與撤回",
-                    color: .mint,
-                    destination: .leaveApplication
-                )
-
-                FeatureCard(
-                    icon: "square.grid.2x2.fill",
-                    title: "小工具",
-                    subtitle: "館藏查詢、設備租借、包裹",
-                    color: .brown,
-                    destination: .tools
-                )
-            }
-            .opacity(animateIn ? 1 : 0)
-            .animation(Theme.Animation.fast.delay(0.7), value: animateIn)
-        }
-    }
-}
-
-private struct HomeToolsView: View {
-    var body: some View {
-        ScrollView {
-            LazyVGrid(columns: [
-                GridItem(.flexible(), spacing: Theme.Spacing.medium),
-                GridItem(.flexible(), spacing: Theme.Spacing.medium)
-            ], spacing: Theme.Spacing.medium) {
-                FeatureCard(
-                    icon: "books.vertical.fill",
-                    title: "館藏查詢",
-                    subtitle: "找書與架上位置",
-                    color: .purple,
-                    destination: .libraryCatalog
-                )
-                FeatureCard(
-                    icon: "calendar.badge.clock",
-                    title: "設備租借",
-                    subtitle: "圖書館空間與設備預約",
-                    color: .teal,
-                    destination: .libraryEquipment
-                )
-                FeatureCard(
-                    icon: "shippingbox.fill",
-                    title: "郵件包裹查詢",
-                    subtitle: "查詢收件與領取狀態",
-                    color: .brown,
-                    destination: .postalQuery
-                )
-                FeatureCard(
-                    icon: "parkingsign.circle.fill",
-                    title: "停車位申請",
-                    subtitle: "車位、申請與續約",
-                    color: .blue,
-                    destination: .parking
-                )
-                FeatureCard(
-                    icon: "fork.knife",
-                    title: "午餐吃什麼",
-                    subtitle: "隨機抽麵、飯或其他",
-                    color: .orange,
-                    destination: .lunchPicker
-                )
-                FeatureCard(
-                    icon: "map.fill",
-                    title: "校園地圖",
-                    subtitle: "建築位置與樓層平面圖",
-                    color: .indigo,
-                    destination: .campusMap
-                )
-            }
-            .padding(Theme.Spacing.large)
-        }
-        .background(Theme.Colors.groupedBackground)
-        .navigationTitle("小工具")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-    }
-}
-
-// MARK: - Feature Card
-
-private struct FeatureCard: View {
-    let icon: String
-    let title: String
-    let subtitle: String
-    let color: Color
-    let destination: HomeDestination
-
-    var body: some View {
-        NavigationLink(value: HomeRoute(destination: destination)) {
-            VStack(spacing: Theme.Spacing.small) {
-                ZStack {
-                    Circle()
-                        .fill(color.opacity(0.12))
-                        .frame(width: 56, height: 56)
-
-                    Image(systemName: icon)
-                        .font(.system(size: 24, weight: .medium))
-                        .foregroundStyle(color)
+    private func featureGrid(_ features: [HomeFeature], color: Color) -> some View {
+        let column = GridItem(.flexible(), spacing: Theme.Spacing.small, alignment: .top)
+        return LazyVGrid(columns: Array(repeating: column, count: dynamicTypeSize.isAccessibilitySize ? 2 : 4), spacing: 18) {
+            ForEach(features) { feature in
+                NavigationLink(value: HomeRoute(destination: feature.destination)) {
+                    VStack(spacing: 7) {
+                        Image(systemName: feature.icon)
+                            .font(.system(size: 23, weight: .medium))
+                            .foregroundStyle(color)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 60)
+                            .background(Self.surface, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                        Text(feature.title)
+                            .font(.caption)
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .contentShape(Rectangle())
                 }
-
-                VStack(spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color(.label))
-
-                    Text(subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color(.secondaryLabel))
-                        .lineLimit(1)
-                }
+                .buttonStyle(HomePressStyle())
+                .accessibilityLabel(feature.fullName)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Theme.Spacing.medium)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
-                    .fill(Color(.secondarySystemGroupedBackground))
-            )
         }
-        .buttonStyle(.plain)
     }
-}
 
-// MARK: - Info Chip
-
-struct InfoChip: View {
-    let icon: String
-    let title: String
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 11, weight: .medium))
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
             Text(title)
-                .font(.system(size: 12, weight: .medium))
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+            content()
         }
-        .foregroundStyle(Color(.secondaryLabel))
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(
-            Capsule(style: .continuous)
-                .fill(Color(.tertiarySystemFill))
-        )
+    }
+
+    // MARK: - Today's Courses
+
+    private var scheduleCard: some View {
+        VStack(spacing: 0) {
+            if relevantSessions.isEmpty {
+                HStack(spacing: Theme.Spacing.xsmall) {
+                    if !hasSchedule && scheduleViewModel.showWebView { ProgressView() }
+                    Text(emptyScheduleText)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, Theme.Spacing.medium)
+                .frame(maxWidth: .infinity, minHeight: 64)
+            } else {
+                ForEach(Array(relevantSessions.enumerated()), id: \.offset) { index, session in
+                    if index > 0 { Divider().padding(.leading, Theme.Spacing.medium) }
+                    courseRow(session)
+                }
+            }
+        }
+        .background(Self.surface, in: Self.cardShape)
+    }
+
+    private var emptyScheduleText: String {
+        guard hasSchedule else { return scheduleViewModel.showWebView ? "載入課表中…" : "尚未取得課表" }
+        return todayHasAnyClasses ? "今天的課程都結束了" : "今天沒有課"
+    }
+
+    private func courseRow(_ session: ScheduleSession) -> some View {
+        let isCurrent = session.start <= today
+        let status = isCurrent ? "上課中" : "下一堂"
+        let classroom = session.classroom
+        let start = Self.timeFormatter.string(from: session.start)
+        let end = Self.timeFormatter.string(from: session.end)
+
+        return NavigationLink(value: HomeRoute(destination: .classSchedule)) {
+            HStack(spacing: Theme.Spacing.small) {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(start).foregroundStyle(.primary)
+                    Text(end).foregroundStyle(.secondary)
+                }
+                .font(.subheadline.monospacedDigit())
+                .fixedSize()
+
+                Capsule()
+                    .fill(isCurrent ? Color.accentColor : Color(.systemGray4))
+                    .frame(width: 4)
+                    .frame(minHeight: 40)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(session.courseName)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    if !classroom.isEmpty {
+                        Text(classroom)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    if dynamicTypeSize.isAccessibilitySize { statusLabel(status, isCurrent: isCurrent) }
+                }
+                .multilineTextAlignment(.leading)
+
+                Spacer(minLength: Theme.Spacing.xsmall)
+
+                if !dynamicTypeSize.isAccessibilitySize { statusLabel(status, isCurrent: isCurrent) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Theme.Spacing.medium)
+            .padding(.vertical, Theme.Spacing.small)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HomePressStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel([status, session.courseName, classroom, "\(start) 至 \(end)"]
+            .filter { !$0.isEmpty }.joined(separator: "，"))
+    }
+
+    private func statusLabel(_ status: String, isCurrent: Bool) -> some View {
+        Text(status)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
+            .fixedSize()
     }
 }
 

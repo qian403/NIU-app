@@ -320,9 +320,10 @@ fixture = fixtures.read_text()
 assert fixture.startswith("#if DEBUG") and fixture.rstrip().endswith("#endif")
 assert "#if DEBUG\n/// `-NIUParkingUIFixture" in view
 home = (ROOT / "Features/Home/Views/HomeView.swift").read_text()
-tools_start = home.index("private struct HomeToolsView")
-tools = home[tools_start:home.index("// MARK: - Feature Card", tools_start)]
-assert "destination: .parking" in tools, "停車位申請 lives in 小工具"
+features = home[home.index("private enum HomeFeatures"):]
+features = features[:features.index("\n}")]
+group = features[features.index('"申請"'):].split("]", 1)[0]
+assert group.count("destination: .parking)") == features.count("destination: .parking)") == 1, "停車位申請 is listed once, in 申請"
 assert "case .parking: ParkingView()" in home and "case .parking: self = .parking" in home
 widget = (ROOT / "NIU-LiveActivities/CampusQuickAccessWidget.swift").read_text()
 assert "CampusQuickAction.allCases" in widget, "The medium widget shows every quick action, parking included"

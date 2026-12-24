@@ -23,7 +23,7 @@ struct ReleaseNotes: Identifiable, Equatable {
             Item(icon: "calendar.badge.plus", title: "選課試排",
                  detail: "查下學期每門課的時間、教室與學分，排出不衝堂的課表，用連結或 QR Code 分享給同學。"),
             Item(icon: "parkingsign.circle.fill", title: "停車位申請",
-                 detail: "在小工具查看機車、汽車車位與申請進度，申請、續約與繳費單直接開啟學校停車系統；桌面小工具也能開啟。"),
+                 detail: "在首頁查看機車、汽車車位與申請進度，申請、續約與繳費單直接開啟學校停車系統；桌面小工具也能開啟。"),
             Item(icon: "megaphone.fill", title: "所有課程公告",
                  detail: "M 園區一次看所有課程的公告，可只看未讀；公告裡的連結可以點開，打開後會同步標為已讀。"),
             Item(icon: "clock.badge.exclamationmark", title: "截止時間一看就懂",
@@ -45,7 +45,7 @@ struct ReleaseNotes: Identifiable, Equatable {
         ]),
         ReleaseNotes(version: "1.9.0", items: [
             Item(icon: "books.vertical.fill", title: "館藏查詢",
-                 detail: "在小工具裡找圖書館的書，直接看在館本數、樓層和索書號，也能篩選實體館藏、出版年與語言。"),
+                 detail: "在首頁找圖書館的書，直接看在館本數、樓層和索書號，也能篩選實體館藏、出版年與語言。"),
             Item(icon: "person.badge.key.fill", title: "修正校務登入",
                  detail: "配合學校 SSO 改版恢復登入；需要人機驗證時會提示你點選驗證框。")
         ]),

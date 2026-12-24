@@ -3,13 +3,15 @@
 
 Usage: python3 scripts/check-home-navigation.py --device <booted simulator UDID>
 Navigation commands are injected into a temporary copy of HomeView. The actual
-stack, destination factory, cards, grade UI and loading lifecycle are compiled.
+stack, destination factory, feature list, grade UI and loading lifecycle are compiled.
+Every entry of HomeFeatures is opened once and must reach its own screen.
 No real school requests, camera session, credentials or app data are used.
 """
 import argparse
 import json
 import plistlib
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import time
@@ -22,29 +24,54 @@ args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 bundle = "dev.chien.niuapp.home-navigation-checks"
 home = (root / "Features/Home/Views/HomeView.swift").read_text().split("#Preview")[0]
-cards = home[home.index("    private var featureCards:"):home.index("private struct HomeToolsView")]
-assert "destination: .tools" in cards
-assert any('title: "請假"' in card and "destination: .leaveApplication" in card
-           for card in cards.split("FeatureCard("))
-assert "destination: .libraryEquipment" not in cards and "destination: .postalQuery" not in cards
-tools_start = home.index("private struct HomeToolsView")
-tools = home[tools_start:home.index("// MARK: - Feature Card", tools_start)]
-assert "LazyVGrid" in tools and "destination: .libraryEquipment" in tools and "destination: .postalQuery" in tools
-assert "NavigationStack" not in tools, "Tools must retain the Home back stack"
+
+# Destination -> the screen that must open, by home group. Dropping a feature from the
+# app has to be an edit here, not a side effect of a layout change.
+GROUPS = {
+    "常用": {"moodle": "Moodle", "classSchedule": "ClassSchedule", "academicCalendar": "AcademicCalendar",
+             "gradeHistory": "GradeHistory"},
+    "課業": {"graduationThreshold": "GraduationThreshold", "coursePlanner": "CoursePlanner",
+             "scheduleExchange": "ScheduleFriendsEntry", "enrollmentCertificate": "EnrollmentCertificate"},
+    "申請": {"leaveApplication": "LeaveRecords", "scholarships": "ScholarshipsEntry",
+             "eventRegistration": "EventRegistration", "parking": "Parking"},
+    "校園生活": {"mail": "NativeMail", "libraryCatalog": "LibraryCatalog", "libraryEquipment": "LibraryEquipment",
+                 "postalQuery": "PostalQuery", "campusMap": "CampusMap", "lunchPicker": "LunchPicker"},
+}
+SCREENS = {destination: screen for group in GROUPS.values() for destination, screen in group.items()}
+# Reached from the two large buttons and the gear instead of the feature list.
+OUTSIDE_LIST = {"attendance", "library", "settings"}
+
+enum_source = home[home.index("private enum HomeDestination"):home.index("    init(_ destination: CampusDestination)")]
+destinations = [name.strip() for line in re.findall(r"^    case (.+)$", enum_source, re.M) for name in line.split(",")]
+features_start = home.index("private enum HomeFeatures")
+features_end = home.index("\n}", features_start)
+features = home[features_start:features_end]
+entries = re.findall(r'HomeFeature\(title: "([^"]+)", icon: "([^"]+)", destination: \.(\w+)\)', features)
+assert len(entries) == features.count("destination:"), "A HomeFeature is not in the one-line form this check reads"
+listed = [destination for _, _, destination in entries]
+assert sorted(listed) == sorted(set(destinations) - OUTSIDE_LIST), "Every destination needs exactly one home entry"
+assert sorted(listed) == sorted(SCREENS), "A home feature appeared or disappeared"
+assert len({title for title, _, _ in entries}) == len(entries), "Home feature titles must be distinct"
+for title, screens in GROUPS.items():
+    marker = "static let common = [" if title == "常用" else f'("{title}", '
+    group = features[features.index(marker):].split("]", 1)[0]
+    assert set(re.findall(r"destination: \.(\w+)\)", group)) == set(screens), f"Home group {title} changed"
+assert ("請假", "leaveApplication") in {(title, destination) for title, _, destination in entries}
+assert "featureGrid(HomeFeatures.common" in home and "ForEach(HomeFeatures.groups" in home \
+    and "featureGrid(group.features" in home and "HomeRoute(destination: feature.destination)" in home, "A listed feature is not shown"
+outside = home[:features_start] + home[features_end:]
+for destination in OUTSIDE_LIST:
+    assert f"HomeRoute(destination: .{destination})" in outside, f"{destination} lost its home button"
 hook = r'''
         .onReceive(Fixture.commands) { command in
             switch command {
-            case "tools": navigationPath.append(HomeRoute(destination: .tools))
-            case "equipment": navigationPath.append(HomeRoute(destination: .libraryEquipment))
-            case "postal": navigationPath.append(HomeRoute(destination: .postalQuery))
-            case "leave": navigationPath.append(HomeRoute(destination: .leaveApplication))
-            case "back": if !navigationPath.isEmpty { navigationPath.removeLast() }
-            case "grades": navigationPath.append(HomeRoute(destination: .gradeHistory))
+FEATURE_COMMANDS            case "back": if !navigationPath.isEmpty { navigationPath.removeLast() }
             case "home": navigationPath = NavigationPath()
             default: break
             }
         }
-'''
+'''.replace("FEATURE_COMMANDS", "".join(
+    f'            case "{name}": navigationPath.append(HomeRoute(destination: .{name}))\n' for name in listed))
 assert home.count("        .onAppear {") == 1
 home = home.replace("        .onAppear {", hook + "        .onAppear {", 1)
 grade = (root / "Features/GradeHistory/Views/GradeHistoryView.swift").read_text()
@@ -77,7 +104,7 @@ import UIKit
         visibleIDs[name]?.remove(id)
     }
 }
-struct FixtureUser {
+struct FixtureUser: Equatable {
     let username = "synthetic-student"
     let name = "Synthetic Student"
     let department: String? = "Synthetic Department"
@@ -97,6 +124,16 @@ struct FixtureUser {
     func handleWebResult(_ result: Bool, generation: Int) {}
     func refreshAndWait() async {}
 }
+@MainActor final class CoursePlannerInbox: ObservableObject {
+    static let shared = CoursePlannerInbox()
+    struct Delivery: Identifiable, Equatable { let id = UUID() }
+    @Published var pending: Delivery?
+}
+struct HomeUpcomingSection: View {
+    let refreshRequest: Int
+    var body: some View { Text("Synthetic upcoming") }
+}
+// No HomeUIFixture double: this builds without DEBUG, so an unguarded use in HomeView fails to compile.
 struct ClassScheduleWebView: View {
     let onResult: (Bool) -> Void
     var body: some View { Color.clear }
@@ -160,14 +197,16 @@ struct MoodleAttendanceScannerView: View {
 '''
 for name in ["Settings", "Moodle", "ClassSchedule", "LibraryCode", "LibraryEquipment", "AcademicCalendar",
              "EventRegistration", "GraduationThreshold", "EnrollmentCertificate", "PostalQuery", "LeaveRecords",
-             "Parking"]:
+             "Parking", "ScheduleFriendsEntry", "LibraryCatalog", "ScholarshipsEntry", "LunchPicker", "CampusMap",
+             "CoursePlanner"]:
     source += f'struct {name}View: View {{ var body: some View {{ FixtureScreen(name: "{name}") }} }}\n'
 source += r'''
 struct NativeMailView: View {
     let account: String
     let isAuthenticated: Bool
-    var body: some View { FixtureScreen(name: "Mail") }
+    var body: some View { FixtureScreen(name: "NativeMail") }
 }
+let featureScreens: [(command: String, screen: String)] = [FEATURE_SCREENS]
 struct CheckFailure: Error { let reason: String }
 @main struct ChecksApp: App {
     var body: some Scene {
@@ -208,38 +247,27 @@ struct CheckFailure: Error { let reason: String }
         do {
             try await Task.sleep(for: .seconds(1))
             try require(Fixture.gradeModels.isEmpty, "Home created grade state before opening its destination")
-            Fixture.stage = "tools category"
-            Fixture.commands.send("tools")
-            try await waitFor { navigationControllers().first?.topViewController?.navigationItem.title == "小工具" }
-            try require(navigationControllers().count == 1 && navigationControllers()[0].viewControllers.count == 2,
-                        "Tools must use the Home stack with a back destination")
-            Fixture.stage = "equipment open"
-            Fixture.commands.send("equipment")
-            try await waitFor { Fixture.visible.contains("LibraryEquipment") }
-            try require(navigationControllers().first?.viewControllers.count == 3,
-                        "Equipment must retain Tools as its parent")
-            Fixture.commands.send("back")
-            try await waitFor { navigationControllers().first?.topViewController?.navigationItem.title == "小工具"
-                && navigationControllers().first?.viewControllers.count == 2 }
-            Fixture.stage = "postal open"
-            Fixture.commands.send("postal")
-            try await waitFor { Fixture.visible.contains("PostalQuery") }
-            try require(navigationControllers().first?.viewControllers.count == 3,
-                        "Postal must retain Tools as its parent")
-            Fixture.commands.send("back")
-            try await waitFor { navigationControllers().first?.topViewController?.navigationItem.title == "小工具" }
-            Fixture.commands.send("back")
-            try await waitFor { navigationControllers().first?.viewControllers.count == 1 }
-            Fixture.stage = "leave records open"
-            Fixture.commands.send("leave")
-            try await waitFor { Fixture.visible.contains("LeaveRecords") }
-            try require(navigationControllers().first?.viewControllers.count == 2,
-                        "Leave records must use the Home stack with a back destination")
-            Fixture.commands.send("back")
-            try await waitFor { navigationControllers().first?.viewControllers.count == 1 }
+            for feature in featureScreens {
+                Fixture.stage = "open \(feature.command)"
+                Fixture.commands.send(feature.command)
+                try await waitFor { Fixture.visible == [feature.screen] }
+                try require(navigationControllers().count == 1 && navigationControllers()[0].viewControllers.count == 2,
+                            "\(feature.command) must be one push from Home on the Home stack")
+                Fixture.stage = "back from \(feature.command)"
+                Fixture.commands.send("back")
+                try await waitFor { navigationControllers().first?.viewControllers.count == 1 && Fixture.visible.isEmpty }
+            }
+            // A shared plan link opens the planner without a tap on Home.
+            Fixture.stage = "planner link"
+            CoursePlannerInbox.shared.pending = CoursePlannerInbox.Delivery()
+            try await waitFor { Fixture.visible == ["CoursePlanner"] }
+            try require(navigationControllers().first?.viewControllers.count == 2, "A plan link must replace the Home path")
+            CoursePlannerInbox.shared.pending = nil
+            Fixture.commands.send("home")
+            try await waitFor { navigationControllers().first?.viewControllers.count == 1 && Fixture.visible.isEmpty }
             Fixture.stage = "first grade open"
             let manualEntry = ProcessInfo.processInfo.arguments.contains("--manual-first-entry")
-            if !manualEntry { Fixture.commands.send("grades") }
+            if !manualEntry { Fixture.commands.send("gradeHistory") }
             try await waitFor(timeout: manualEntry ? .seconds(40) : .seconds(6)) {
                 Fixture.gradeModels.first?.loadState == .loaded
             }
@@ -253,7 +281,7 @@ struct CheckFailure: Error { let reason: String }
             Fixture.commands.send("home")
             try await waitFor { navigationControllers().first?.viewControllers.count == 1 }
             Fixture.stage = "second grade open"
-            Fixture.commands.send("grades")
+            Fixture.commands.send("gradeHistory")
             try await waitFor { Fixture.gradeModels.count == 2 && Fixture.gradeModels.last?.loadState == .loaded }
             try require(navigationControllers().count == 1, "Reopening grades created a nested stack")
 
@@ -269,7 +297,7 @@ struct CheckFailure: Error { let reason: String }
                         "Leaving grades allowed its old result to change state")
             Fixture.finishGrades = true
             Fixture.stage = "third grade open"
-            Fixture.commands.send("grades")
+            Fixture.commands.send("gradeHistory")
             try await waitFor { Fixture.gradeModels.count == 3 && Fixture.gradeModels.last?.loadState == .loaded }
 
             // A shortcut replaces grades; repeating it must remove subordinate details.
@@ -297,10 +325,10 @@ struct CheckFailure: Error { let reason: String }
             try await waitFor { navigationControllers().first?.viewControllers.count == 1
                 && !Fixture.visible.contains("result") }
             Fixture.stage = "grades after attendance"
-            Fixture.commands.send("grades")
+            Fixture.commands.send("gradeHistory")
             try await waitFor { Fixture.gradeModels.count == 4 && Fixture.gradeModels.last?.loadState == .loaded }
             result = ["status": "passed", "checks":
-                "Tools grid, equipment/postal to Tools to Home back stack, leave card to LeaveRecords, cold first grade open, native back stack, reopen, loading cancellation, stale result, shortcut replacement, repeated shortcut from detail, attendance result to Home, grade reentry"]
+                "every home feature opens its own screen one push from Home and returns, plan link, cold first grade open, native back stack, reopen, loading cancellation, stale result, shortcut replacement, repeated shortcut from detail, attendance result to Home, grade reentry"]
         } catch {
             result = ["status": "failed", "reason": String(describing: error)]
         }
@@ -312,6 +340,9 @@ struct CheckFailure: Error { let reason: String }
     }
 }
 '''
+# Grades use the production screen and are covered by the lifecycle steps below the loop.
+source = source.replace("FEATURE_SCREENS", ", ".join(
+    f'("{name}", "{SCREENS[name]}")' for name in listed if name != "gradeHistory"))
 
 
 def run(*command, **kwargs):
@@ -330,6 +361,7 @@ with tempfile.TemporaryDirectory(prefix="niu-home-navigation-") as directory:
         files.append(path)
     files += [root / "NIU-LiveActivities/CampusNavigation.swift",
               root / "NIU-LiveActivities/ClassScheduleModels.swift",
+              root / "NIU-LiveActivities/CustomCourseModels.swift",
               root / "Features/GradeHistory/Models/GradeHistoryModels.swift",
               root / "Shared/Theme/Theme.swift", root / "Shared/Components/NIUComponents.swift",
               root / "Shared/Extensions/View+Extensions.swift"]
@@ -354,7 +386,7 @@ with tempfile.TemporaryDirectory(prefix="niu-home-navigation-") as directory:
         launch.append("--manual-first-entry")
     run(*launch)
     try:
-        deadline = time.monotonic() + (95 if args.manual_first_entry else 55)
+        deadline = time.monotonic() + (150 if args.manual_first_entry else 110)
         while not output.exists() and time.monotonic() < deadline:
             time.sleep(0.25)
         if not output.exists():

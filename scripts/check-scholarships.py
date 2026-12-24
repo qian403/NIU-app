@@ -230,9 +230,13 @@ assert "absoluteString" not in reader.split("private func trace", 1)[1].split("}
 fixture = (BASE / "Fixtures/ScholarshipUIFixture.swift").read_text()
 assert fixture.startswith("#if DEBUG") and fixture.rstrip().endswith("#endif")
 home = (ROOT / "Features/Home/Views/HomeView.swift").read_text()
-assert home.index("destination: .enrollmentCertificate") < home.index("destination: .scholarships") < home.index("destination: .leaveApplication")
+features = home[home.index("private enum HomeFeatures"):]
+features = features[:features.index("\n}")]
+group = features[features.index('"申請"'):].split("]", 1)[0]
+assert group.count("destination: .scholarships)") == features.count("destination: .scholarships)") == 1, "獎助學金只列在「申請」一次"
+assert "case .scholarships: ScholarshipsEntryView()" in home
 project = (ROOT / "NIU-App.xcodeproj/project.pbxproj").read_text()
 for path in BASE.rglob("*.swift"):
     rel = str(path.relative_to(ROOT))
     assert project.count(f"/* {rel} in Sources */") == 2, rel
-print("PASS: memory-only data, account reset, 44 pt targets, DEBUG fixture, home order and project wiring")
+print("PASS: memory-only data, account reset, 44 pt targets, DEBUG fixture, home entry in 申請 and project wiring")
