@@ -405,6 +405,9 @@ struct MoodleAssignment: Codable, Identifiable {
     let timemodified: Int
     /// When late submissions stop being accepted; 0 when they never do.
     var cutoffdate: Int = 0
+    /// Moodle rejects the final submission unless the student accepts the statement.
+    var requiresubmissionstatement: Int = 0
+    var submissionstatement: String? = nil
     
     var dueDateValue: Date? {
         duedate == 0 ? nil : Date(timeIntervalSince1970: TimeInterval(duedate))
@@ -434,6 +437,8 @@ extension MoodleAssignment {
         grade = try values.decodeIfPresent(Double.self, forKey: .grade)
         timemodified = try values.decode(Int.self, forKey: .timemodified)
         cutoffdate = try values.decodeIfPresent(Int.self, forKey: .cutoffdate) ?? 0
+        requiresubmissionstatement = try values.decodeIfPresent(Int.self, forKey: .requiresubmissionstatement) ?? 0
+        submissionstatement = try values.decodeIfPresent(String.self, forKey: .submissionstatement)
     }
 }
 
@@ -445,6 +450,13 @@ struct MoodleLastAttempt: Codable {
     var teamsubmission: MoodleSubmission? = nil
     let submission: MoodleSubmission?
     let graded: Bool?
+
+    /// Group work keeps its files on the team submission; the same file is listed once.
+    var submittedFiles: [MoodleSubmissionFile] {
+        var seen: Set<String> = []
+        return [submission, teamsubmission].compactMap { $0 }.flatMap(\.submittedFiles)
+            .filter { seen.insert($0.id).inserted }
+    }
 }
 
 struct MoodleSubmission: Codable {

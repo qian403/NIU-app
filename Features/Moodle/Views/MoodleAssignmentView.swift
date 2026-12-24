@@ -28,6 +28,9 @@ struct MoodleAssignmentView: View {
     @State private var isSubmittingForGrading = false
     @State private var isPickingFile = false
     @State private var isUploading = false
+    @State private var confirmsReplace = false
+    @State private var confirmsDelete = false
+    @State private var confirmsSubmit = false
     
     var body: some View {
         ScrollView {
@@ -39,8 +42,10 @@ struct MoodleAssignmentView: View {
                 
                 // Status badges
                 HStack(spacing: 8) {
-                    if assignment.isOverdue {
-                        badge("已截止", color: .red)
+                    if isFinalSubmitted {
+                        EmptyView()
+                    } else if let overdue = assignment.overdueLabel() {
+                        badge(overdue, color: .red)
                     } else if assignment.dueDateValue != nil {
                         badge("進行中", color: .green)
                     }
@@ -62,6 +67,9 @@ struct MoodleAssignmentView: View {
                 // Due date
                 if let due = assignment.dueDateValue {
                     infoRow(icon: "clock", title: "截止時間", value: MoodlePresentation.dateTime(due))
+                }
+                if let cutoff = assignment.cutoffDateValue, cutoff != assignment.dueDateValue {
+                    infoRow(icon: "clock.badge.xmark", title: "最後補交期限", value: MoodlePresentation.dateTime(cutoff))
                 }
                 
                 // Description
@@ -134,7 +142,7 @@ struct MoodleAssignmentView: View {
                     if !submissionFiles.isEmpty {
                         Divider()
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("已繳交檔案")
+                            Text(isFinalSubmitted ? "已繳交檔案" : "已上傳檔案")
                                 .font(.headline.weight(.semibold))
                                 .foregroundColor(.primary)
 
@@ -171,7 +179,7 @@ struct MoodleAssignmentView: View {
 
                 VStack(spacing: 10) {
                     Button {
-                        isPickingFile = true
+                        if mayReplaceFiles { confirmsReplace = true } else { isPickingFile = true }
                     } label: {
                         HStack {
                             Image(systemName: "square.and.arrow.up")
@@ -187,7 +195,7 @@ struct MoodleAssignmentView: View {
                         )
                         .contentShape(Rectangle())
                     }
-                    .disabled(isUploading)
+                    .disabled(isLoading || isBusy)
                     .contentShape(Rectangle())
 
                     if let editSubmissionURL = repository.webSubmissionURL(for: assignment) {
@@ -209,11 +217,11 @@ struct MoodleAssignmentView: View {
 
                     if !submissionFiles.isEmpty {
                         Button(role: .destructive) {
-                            Task { await clearSubmissionFiles() }
+                            confirmsDelete = true
                         } label: {
                             HStack {
                                 Image(systemName: "trash")
-                                Text(isDeleting ? "刪除中..." : "刪除已繳交檔案")
+                                Text(isDeleting ? "刪除中..." : "刪除檔案")
                             }
                             .font(.subheadline.weight(.medium))
                             .foregroundColor(.red.opacity(0.8))
@@ -225,13 +233,13 @@ struct MoodleAssignmentView: View {
                             )
                             .contentShape(Rectangle())
                         }
-                        .disabled(isDeleting)
+                        .disabled(isBusy)
                         .contentShape(Rectangle())
                     }
 
                     if !isFinalSubmitted {
                         Button {
-                            Task { await submitForGrading() }
+                            confirmsSubmit = true
                         } label: {
                             HStack {
                                 Image(systemName: "paperplane")
@@ -247,7 +255,7 @@ struct MoodleAssignmentView: View {
                             )
                             .contentShape(Rectangle())
                         }
-                        .disabled(isSubmittingForGrading || submissionFiles.isEmpty)
+                        .disabled(isBusy || submissionFiles.isEmpty)
                         .contentShape(Rectangle())
                     }
                 }
@@ -258,9 +266,11 @@ struct MoodleAssignmentView: View {
                         .foregroundColor(.secondary)
                 }
 
-                Text("上傳完成後會自動儲存為作業草稿，最後再按「送出作業（最終）」完成繳交。")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                if submissionStatus?.lastattempt?.submission?.status == "draft" {
+                    Text("目前是草稿，按「送出作業（最終）」才算繳交。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
             .padding(Theme.Spacing.medium)
         }
@@ -270,6 +280,18 @@ struct MoodleAssignmentView: View {
         .task {
             await loadSubmission()
         }
+        .alert("取代目前的檔案？", isPresented: $confirmsReplace) {
+            Button("選擇新檔案") { isPickingFile = true }
+            Button("取消", role: .cancel) {}
+        } message: { Text(replaceMessage) }
+        .alert("刪除檔案？", isPresented: $confirmsDelete) {
+            Button("刪除", role: .destructive) { Task { await clearSubmissionFiles() } }
+            Button("取消", role: .cancel) {}
+        } message: { Text("會從 M 園區移除，無法復原：\n\(fileNames)") }
+        .alert("送出作業？", isPresented: $confirmsSubmit) {
+            Button(assignment.requiresubmissionstatement != 0 ? "同意並送出" : "送出") { Task { await submitForGrading() } }
+            Button("取消", role: .cancel) {}
+        } message: { Text(submitMessage) }
         .fileImporter(
             isPresented: $isPickingFile,
             allowedContentTypes: [.item],
@@ -335,7 +357,28 @@ struct MoodleAssignmentView: View {
     }
 
     private var submissionFiles: [MoodleSubmissionFile] {
-        submissionStatus?.lastattempt?.submission?.submittedFiles ?? []
+        submissionStatus?.lastattempt?.submittedFiles ?? []
+    }
+
+    private var isBusy: Bool { isUploading || isDeleting || isSubmittingForGrading }
+    private var fileNames: String { submissionFiles.map(\.filename).joined(separator: "\n") }
+
+    /// Saving a new draft area replaces every existing file; ask too when the current files are unknown.
+    private var mayReplaceFiles: Bool { submissionStatus?.lastattempt == nil || !submissionFiles.isEmpty }
+
+    private var replaceMessage: String {
+        guard !submissionFiles.isEmpty else { return "目前無法確認是否已有檔案。如果有，上傳後會全部被新檔案取代。" }
+        let team = submissionStatus?.lastattempt?.teamsubmission == nil ? "" : "這是小組共用的作業。"
+        return "\(team)上傳後，以下檔案會被新檔案取代：\n\(fileNames)"
+    }
+
+    private var submitMessage: String {
+        var parts = ["送出後可能無法再修改。", fileNames]
+        if assignment.requiresubmissionstatement != 0 {
+            let statement = MoodleSearch.plainText(assignment.submissionstatement ?? "")
+            parts.append(statement.isEmpty ? "送出代表你同意校方的繳交聲明，內容請見 M 園區網頁。" : "繳交聲明：\(statement)")
+        }
+        return parts.joined(separator: "\n\n")
     }
 
     private var isFinalSubmitted: Bool {
@@ -389,7 +432,7 @@ struct MoodleAssignmentView: View {
         defer { isDeleting = false }
         do {
             try await repository.clear(assignment: assignment)
-            actionMessage = "已刪除繳交檔案"
+            actionMessage = "已刪除檔案"
             await loadSubmission()
         } catch {
             actionMessage = "刪除失敗：\(error.localizedDescription)"
@@ -454,8 +497,13 @@ struct MoodleAssignmentView: View {
 
             try await repository.upload(assignment: assignment, localFileURL: copiedURL)
 
-            actionMessage = "檔案已上傳並儲存為草稿"
+            let uploaded = "檔案已上傳"
+            actionMessage = uploaded
             await loadSubmission()
+            // Without a draft step, Moodle counts the upload itself as submitted.
+            if actionMessage == uploaded {
+                actionMessage = isFinalSubmitted ? "檔案已上傳，作業已繳交" : "檔案已上傳，尚未送出"
+            }
         } catch {
             actionMessage = "上傳失敗：\(error.localizedDescription)"
         }

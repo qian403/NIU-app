@@ -368,6 +368,23 @@ struct MoodleQuestionSection { let id: Int; let name: String; let modules: [Mood
         do { _ = try MoodleUpcomingRules.isSubmitted(.init(lastattempt: nil)); fatalError("Unknown status became pending") } catch MoodleUpcomingError.incompleteResponse {}
         print("PASS: unavailable fallback cached once/session, reset on logout, bulk course request, concurrency=4, individual/team submission exclusion, failures stay failures")
 
+        // Course list and detail use the same late/closed wording as 即將截止.
+        var overdue = assignment(1, offset: -3600)
+        precondition(overdue.overdueLabel(now: now) == "逾期・還能補交")
+        overdue.cutoffdate = Int(now.timeIntervalSince1970) + 3600
+        precondition(overdue.overdueLabel(now: now) == "逾期・還能補交")
+        overdue.cutoffdate = Int(now.timeIntervalSince1970)
+        precondition(overdue.overdueLabel(now: now) == "已截止" && assignment(1).overdueLabel(now: now) == nil)
+        let teamFiles = try JSONDecoder().decode(MoodleLastAttempt.self, from: Data("""
+        {"submission":{"status":"new","plugins":[]},"teamsubmission":{"status":"draft","plugins":[{"type":"file","fileareas":[{"area":"submission_files","files":[{"filename":"a.pdf"},{"filename":"a.pdf"}]}]}]}}
+        """.utf8)).submittedFiles
+        precondition(teamFiles.map(\.filename) == ["a.pdf"])
+        let statement = try JSONDecoder().decode(MoodleAssignment.self, from: Data("""
+        {"id":1,"cmid":2,"course":1,"name":"","duedate":0,"allowsubmissionsfromdate":0,"timemodified":0,"requiresubmissionstatement":1,"submissionstatement":"聲明"}
+        """.utf8))
+        precondition(statement.requiresubmissionstatement == 1 && statement.submissionstatement == "聲明" && assignment(1).requiresubmissionstatement == 0)
+        print("PASS: shared late/closed label, team submission files and submission statement decoding")
+
         let duplicateClient = Client()
         // Assignment 1002's ID equals assignment 2's module ID; 3 is closed with a cut-off.
         var closed = assignment(3, offset: -7200)

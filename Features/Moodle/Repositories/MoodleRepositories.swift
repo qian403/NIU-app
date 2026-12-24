@@ -354,7 +354,7 @@ struct MoodleSubmissionRepository: MoodleSubmissionRepositoryProtocol {
         try await MoodleService.shared.clearAssignmentSubmission(assignId: assignment.id)
     }
     func submit(assignment: MoodleAssignment) async throws {
-        try await MoodleService.shared.submitAssignmentForGrading(assignId: assignment.id, acceptSubmissionStatement: true)
+        try await MoodleService.shared.submitAssignmentForGrading(assignId: assignment.id, acceptSubmissionStatement: assignment.requiresubmissionstatement != 0)
     }
     func upload(assignment: MoodleAssignment, localFileURL: URL) async throws {
         _ = try await MoodleService.shared.uploadAssignmentSubmissionFile(

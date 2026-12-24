@@ -472,7 +472,7 @@ private struct MoodleAssignmentRow: View {
             if let due = assignment.dueDateValue {
                 Label("截止：\(MoodlePresentation.dateTime(due))", systemImage: "clock")
                     .font(.caption)
-                    .foregroundStyle(assignment.isOverdue ? .red : .secondary)
+                    .foregroundStyle(isSubmitted != true && assignment.overdueLabel() != nil ? .red : .secondary)
             }
         }
         .padding(Theme.Spacing.medium)
@@ -493,8 +493,8 @@ private struct MoodleAssignmentRow: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(Color.green.opacity(0.12), in: Capsule())
-        } else if assignment.isOverdue {
-            Text("已截止")
+        } else if let overdue = assignment.overdueLabel() {
+            Text(overdue)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.red)
                 .padding(.horizontal, 8)

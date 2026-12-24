@@ -96,6 +96,18 @@ enum MoodleUpcomingGroup: String, CaseIterable {
     }
 }
 
+extension MoodleAssignment {
+    /// Same late/closed rule as 即將截止; nil while the deadline is ahead or unset.
+    func overdueLabel(now: Date = Date()) -> String? {
+        guard let due = dueDateValue else { return nil }
+        switch MoodleUpcomingRules.group(due: due, now: now, cutoff: cutoffDateValue) {
+        case .late: return MoodleUpcomingGroup.late.rawValue
+        case .closed: return "已截止"
+        default: return nil
+        }
+    }
+}
+
 enum MoodleUpcomingRules {
     static var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)

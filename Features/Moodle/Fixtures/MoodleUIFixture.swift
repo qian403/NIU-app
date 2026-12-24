@@ -84,7 +84,9 @@ final class MoodleUIFixtureRepository: MoodleCourseRepositoryProtocol,
             MoodleAssignment(id: index + 1, cmid: index + 101, course: courseId,
                 name: name, intro: "請以自己的文字整理學習重點，附上設計過程與參考來源。此作業僅供離線畫面測試。",
                 duedate: index == 3 ? 0 : now + (index == 2 ? -86400 : (index + 1) * 86400),
-                allowsubmissionsfromdate: now - 86400 * 7, grade: 100, timemodified: now)
+                allowsubmissionsfromdate: now - 86400 * 7, grade: 100, timemodified: now,
+                requiresubmissionstatement: index == 1 ? 1 : 0,
+                submissionstatement: index == 1 ? "<p>這份作業是我自己的成果，引用他人之處均已註明。</p>" : nil)
         }
     }
     func fetchAssignments(courseId: Int) async throws -> MoodleAssignmentsSnapshot {
@@ -99,6 +101,13 @@ final class MoodleUIFixtureRepository: MoodleCourseRepositoryProtocol,
     }
     func fetchStatus(assignment: MoodleAssignment) async throws -> MoodleSubmissionStatus {
         try Task.checkCancellation()
+        if assignment.id == 2, !submitted.contains(2) {
+            let files = ["期中計畫書.pdf", "系統架構圖.png"].map {
+                MoodleSubmissionFile(filename: $0, fileurl: "https://example.invalid/\($0)", filesize: 1_240_000, timemodified: now)
+            }
+            return MoodleSubmissionStatus(lastattempt: MoodleLastAttempt(submission: MoodleSubmission(id: 2, status: "draft",
+                timemodified: now, plugins: [.init(type: "file", name: nil, fileareas: [.init(area: "submission_files", files: files)])]), graded: false))
+        }
         return MoodleSubmissionStatus(lastattempt: MoodleLastAttempt(
             submission: MoodleSubmission(id: assignment.id, status: submitted.contains(assignment.id) ? "submitted" : "new",
                 timemodified: now, plugins: []), graded: submitted.contains(assignment.id)))
@@ -107,7 +116,7 @@ final class MoodleUIFixtureRepository: MoodleCourseRepositoryProtocol,
     func submit(assignment: MoodleAssignment) async throws { try Task.checkCancellation(); submitted.insert(assignment.id) }
     func upload(assignment: MoodleAssignment, localFileURL: URL) async throws { try Task.checkCancellation() }
     func webSubmissionURL(for assignment: MoodleAssignment) -> String? { nil }
-    func fileURL(for rawURL: String) -> URL? { nil }
+    func fileURL(for rawURL: String) -> URL? { URL(string: rawURL) }
     func authenticatedFileURL(for rawURL: String) -> URL? { nil }
 
     func fetchSections(courseId: Int) async throws -> [MoodleCourseSection] {
@@ -292,6 +301,8 @@ struct MoodleUIFixtureRoot: View {
             } else if screen == "assignment", let course = repository.courses.first,
                       let assignment = repository.assignments(courseId: course.id).first {
                 MoodleAssignmentView(assignment: assignment, repository: repository)
+            } else if screen == "assignment-draft", let course = repository.courses.first {
+                MoodleAssignmentView(assignment: repository.assignments(courseId: course.id)[1], repository: repository)
             } else if screen == "announcement", let course = repository.courses.first {
                 MoodleUIFixtureDiscussionRoot(repository: repository, courseID: course.id)
             } else if screen == "announcements" {
