@@ -17,6 +17,7 @@ final class MoodleService {
     private let popupNotificationCacheTTL: TimeInterval = 3600
     private let sessionStore = MoodleSessionKeychainStore()
     private var authenticationGeneration = 0
+    private var pendingLogin: (username: String, password: String, generation: Int, task: Task<Void, Error>)?
     let calendarCapability = MoodleCalendarCapability()
     
     private init() {
@@ -36,12 +37,30 @@ final class MoodleService {
         token
     }
     
+    /// Home and the reminder scheduler can log in at the same moment. Callers with the same
+    /// credentials share one attempt, and one caller leaving does not cancel it for the others.
     func authenticate(username: String, password: String) async throws {
-        authenticationGeneration &+= 1
-        calendarCapability.reset()
-        NotificationCenter.default.post(name: .moodleSessionDidChange, object: self)
-        let generation = authenticationGeneration
+        try Task.checkCancellation()
+        let task: Task<Void, Error>
+        if let pendingLogin, pendingLogin.username == username, pendingLogin.password == password {
+            task = pendingLogin.task
+        } else {
+            pendingLogin?.task.cancel()
+            authenticationGeneration &+= 1
+            calendarCapability.reset()
+            let generation = authenticationGeneration
+            task = Task {
+                defer { if pendingLogin?.generation == generation { pendingLogin = nil } }
+                try await performLogin(username: username, password: password, generation: generation)
+            }
+            pendingLogin = (username, password, generation, task)
+            NotificationCenter.default.post(name: .moodleSessionDidChange, object: self)
+        }
+        try await task.value
+        try Task.checkCancellation()
+    }
 
+    private func performLogin(username: String, password: String, generation: Int) async throws {
         guard let url = URL(string: "\(baseURL)/login/token.php") else {
             throw MoodleError.invalidURL
         }
@@ -100,6 +119,8 @@ final class MoodleService {
     }
 
     func logout() {
+        pendingLogin?.task.cancel()
+        pendingLogin = nil
         authenticationGeneration &+= 1
         calendarCapability.reset()
         NotificationCenter.default.post(name: .moodleSessionDidChange, object: self)
