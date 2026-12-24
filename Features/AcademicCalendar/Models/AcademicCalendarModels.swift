@@ -215,6 +215,83 @@ extension CalendarEvent {
     }
 }
 
+/// Precomputed day lookups for month grids, equal to CalendarEvent's contains(_:)/isBoundary(on:).
+/// Membership only changes at start/end keys, so each key and each gap between keys is one segment;
+/// comparing the feed's date strings directly also keeps malformed dates harmless.
+struct AcademicCalendarIndex: Equatable {
+    struct Day: Equatable {
+        let boundaryTypes: [CalendarEventType]
+        let ongoingCount: Int
+    }
+
+    private struct Segment {
+        var events: [CalendarEvent] = []
+        var ongoing: [CalendarEvent] = []
+        var boundaryTypes: [CalendarEventType] = []
+        /// Latest end of the multi-day events covering this segment.
+        var periodEnd: String?
+    }
+
+    static let empty = AcademicCalendarIndex(events: [])
+
+    let events: [CalendarEvent]
+    private let keys: [String]
+    /// Odd positions are the keys themselves; even positions are the gaps around them.
+    private let segments: [Segment]
+
+    init(events: [CalendarEvent]) {
+        let keys = Set(events.flatMap { [$0.startDate, $0.endDate ?? $0.startDate] }).sorted()
+        let positions = Dictionary(uniqueKeysWithValues: keys.enumerated().map { ($1, $0 * 2 + 1) })
+        var segments = Array(repeating: Segment(), count: keys.count * 2 + 1)
+        for event in events {
+            let end = event.endDate ?? event.startDate
+            let first = positions[event.startDate]!, last = positions[end]!
+            guard first <= last else { continue } // A reversed range contains no day.
+            for position in first...last {
+                segments[position].events.append(event)
+                if position == first || position == last {
+                    segments[position].boundaryTypes.append(event.type)
+                } else {
+                    segments[position].ongoing.append(event)
+                }
+                if event.isMultiDay {
+                    segments[position].periodEnd = max(segments[position].periodEnd ?? end, end)
+                }
+            }
+        }
+        self.events = events
+        self.keys = keys
+        self.segments = segments
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.events == rhs.events }
+
+    func day(_ key: String) -> Day {
+        let segment = segment(key)
+        return Day(boundaryTypes: segment.boundaryTypes, ongoingCount: segment.ongoing.count)
+    }
+
+    func events(on key: String) -> [CalendarEvent] { segment(key).events }
+
+    /// Periods in progress that neither start nor end on this day.
+    func ongoing(on key: String) -> [CalendarEvent] { segment(key).ongoing }
+
+    /// Whether some multi-day event covers both days.
+    func periodContinues(from key: String, to nextKey: String) -> Bool {
+        guard let end = segment(min(key, nextKey)).periodEnd else { return false }
+        return max(key, nextKey) <= end
+    }
+
+    private func segment(_ key: String) -> Segment {
+        var low = 0, high = keys.count
+        while low < high {
+            let middle = (low + high) / 2
+            if keys[middle] < key { low = middle + 1 } else { high = middle }
+        }
+        return segments[low < keys.count && keys[low] == key ? low * 2 + 1 : low * 2]
+    }
+}
+
 /// A Sunday-first month, always interpreted in the school's time zone.
 struct AcademicCalendarMonth {
     let start: Date

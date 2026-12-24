@@ -1,13 +1,16 @@
 import Foundation
 import CryptoKit
+import Synchronization
 
 /// Campus dates stay in Taiwan even when the device uses another time zone/calendar.
 nonisolated enum CampusCalendarDate {
-    static var calendar: Calendar {
+    static let calendar: Calendar = {
         var value = Calendar(identifier: .gregorian)
         value.timeZone = TimeZone(identifier: "Asia/Taipei")!
         return value
-    }
+    }()
+    /// One formatter per pattern (a small fixed set), only ever used while holding the lock.
+    private static let formatters = Mutex<[String: DateFormatter]>([:])
     static let monthOrder = Array(8...12) + Array(1...7)
 
     static func academicYear(at date: Date = Date()) -> Int {
@@ -24,18 +27,26 @@ nonisolated enum CampusCalendarDate {
     }
     static func dayKey(_ date: Date) -> String {
         let p = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", p.year!, p.month!, p.day!)
+        func padded(_ value: Int, _ width: Int) -> String {
+            let digits = String(value)
+            return String(repeating: "0", count: max(0, width - digits.count)) + digits
+        }
+        return "\(padded(p.year!, 4))-\(padded(p.month!, 2))-\(padded(p.day!, 2))"
     }
     static func tomorrow(after date: Date) -> Date {
         calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date))!
     }
     static func format(_ date: Date, _ pattern: String) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.locale = Locale(identifier: "zh_TW")
-        formatter.dateFormat = pattern
-        return formatter.string(from: date)
+        formatters.withLock { cache in
+            if let formatter = cache[pattern] { return formatter.string(from: date) }
+            let formatter = DateFormatter()
+            formatter.calendar = calendar
+            formatter.timeZone = calendar.timeZone
+            formatter.locale = Locale(identifier: "zh_TW")
+            formatter.dateFormat = pattern
+            cache[pattern] = formatter
+            return formatter.string(from: date)
+        }
     }
 }
 

@@ -1,11 +1,20 @@
 #!/usr/bin/env python3
 """Run real Swift calendar store/date/view-model/widget presentation regressions offline."""
 from pathlib import Path
+import json
+import os
+import re
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / 'NIU-LiveActivities/NIU_LiveActivities.swift').read_text()
+
+# Every literal pattern passed to CampusCalendarDate.format, so newly added ones are covered too.
+patterns = sorted({match for folder in ['App', 'Core', 'Features', 'NIU-LiveActivities']
+                   for file in (ROOT / folder).rglob('*.swift')
+                   for match in re.findall(r'CampusCalendarDate\.format\([^"\n]*,\s*"([^"\n]+)"', file.read_text())})
+assert patterns, 'no CampusCalendarDate.format patterns found'
 
 
 def block(marker):
@@ -42,6 +51,118 @@ func entry(_ data: Data) throws -> [String: Any] {
 func catalog(_ documents: [Data]) throws -> Data {
     try encoded(["schemaVersion": 1, "calendars": documents.map { try entry($0) }])
 }
+func freshCalendar() -> Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
+    return calendar
+}
+/// Reference implementations that share nothing with the cached ones.
+func freshFormat(_ date: Date, _ pattern: String) -> String {
+    let formatter = DateFormatter()
+    formatter.calendar = freshCalendar()
+    formatter.timeZone = TimeZone(identifier: "Asia/Taipei")!
+    formatter.locale = Locale(identifier: "zh_TW")
+    formatter.dateFormat = pattern
+    return formatter.string(from: date)
+}
+func freshDayKey(_ date: Date) -> String {
+    let p = freshCalendar().dateComponents([.year, .month, .day], from: date)
+    return String(format: "%04d-%02d-%02d", p.year!, p.month!, p.day!)
+}
+
+func checkDateFormatting() async {
+    require(TimeZone.current.identifier != "Asia/Taipei" && Locale.current.identifier != "zh_TW", "run under a foreign device setting")
+    let zone = NSTimeZone.default
+    defer { NSTimeZone.default = zone }
+    let calendar = freshCalendar()
+    var dates = [Date.distantPast, .distantFuture, Date(timeIntervalSince1970: 0), Date(timeIntervalSince1970: -0.001)]
+    for year in [-43, 0, 1, 9, 99, 500, 999, 1000, 1582, 1895, 1896, 1945, 1979, 2000, 9999, 12026] {
+        for month in 1...12 { dates.append(calendar.date(from: DateComponents(year: year, month: month, day: 15, hour: 23, minute: 59))!) }
+    }
+    let start = instant("2025-07-31T15:59:59Z") // one second before Taipei midnight
+    for day in 0...730 { for second in [0.0, 1, 45_000] { dates.append(start.addingTimeInterval(Double(day) * 86400 + second)) } }
+    for name in ["Asia/Taipei", "America/Los_Angeles", "Pacific/Kiritimati"] {
+        NSTimeZone.default = TimeZone(identifier: name)!
+        for date in dates { require(CampusCalendarDate.dayKey(date) == freshDayKey(date), "dayKey \(date.timeIntervalSince1970) in \(name)") }
+        for pattern in patternsInUse { for date in dates.enumerated().filter({ $0.offset < 200 || $0.offset % 40 == 0 }).map(\.element) {
+            require(CampusCalendarDate.format(date, pattern) == freshFormat(date, pattern), "format \(pattern) in \(name)")
+        } }
+    }
+    // Interleaved patterns from many tasks, including ones first cached during the race.
+    let raced = patternsInUse + (0..<20).map { "yyyy/MM/dd '\($0)'" }
+    let samples = stride(from: 200, to: dates.count, by: 300).map { dates[$0] }
+    let expected = samples.map { date in raced.map { freshFormat(date, $0) } }
+    await withTaskGroup(of: Bool.self) { group in
+        for task in 0..<64 {
+            group.addTask {
+                for step in 0..<400 {
+                    let d = (task + step) % samples.count, p = (task * 7 + step) % raced.count
+                    guard CampusCalendarDate.format(samples[d], raced[p]) == expected[d][p] else { return false }
+                }
+                return true
+            }
+        }
+        for await passed in group { require(passed, "concurrent formatting") }
+    }
+    print("PASS: \(patternsInUse.count) patterns and day keys equal fresh formatters, any time zone, 64 concurrent tasks")
+}
+
+@MainActor func checkIndex(_ documents: [CampusCalendarDocument]) {
+    func event(_ id: String, _ start: String, _ end: String?, _ type: CalendarEventType = .academic) -> CalendarEvent {
+        CalendarEvent(id: id, title: id, description: nil, startDate: start, endDate: end, type: type)
+    }
+    func compare(_ events: [CalendarEvent], from: String, to: String, _ label: String) {
+        let index = AcademicCalendarIndex(events: events)
+        require(index.events == events, "\(label) keeps events")
+        var date = CampusCalendarDate.parse(from)!
+        let last = CampusCalendarDate.parse(to)!
+        while date <= last {
+            let next = CampusCalendarDate.tomorrow(after: date)
+            let key = CampusCalendarDate.dayKey(date), nextKey = CampusCalendarDate.dayKey(next)
+            let daily = events.filter { $0.contains(date) }
+            let ongoing = daily.filter { !$0.isBoundary(on: date) }
+            require(index.events(on: key) == daily, "\(label) events \(key)")
+            require(index.ongoing(on: key) == ongoing, "\(label) ongoing \(key)")
+            require(index.day(key) == .init(boundaryTypes: daily.filter { $0.isBoundary(on: date) }.map(\.type),
+                                            ongoingCount: ongoing.count), "\(label) day \(key)")
+            let continues = events.contains { $0.isMultiDay && $0.contains(date) && $0.contains(next) }
+            require(index.periodContinues(from: key, to: nextKey) == continues, "\(label) continues \(key)")
+            require(index.periodContinues(from: nextKey, to: key) == continues, "\(label) continues backwards \(key)")
+            date = next
+        }
+    }
+    let years = documents.map { document in document.events.map { CalendarEvent($0, document: document) } }
+    for (document, events) in zip(documents, years) {
+        compare(events, from: document.startDate, to: document.endDate, "\(document.academicYear)")
+    }
+    compare(years.flatMap { $0 }, from: "2025-07-30", to: "2027-08-02", "both years")
+
+    let mixed = [event("nil", "2026-10-05", nil, .exam), event("same", "2026-10-05", "2026-10-05", .holiday),
+                 event("long", "2026-10-01", "2026-10-10", .registration), event("two", "2026-10-05", "2026-10-06"),
+                 event("next", "2026-10-07", nil)]
+    compare(mixed, from: "2026-09-29", to: "2026-10-12", "same-day")
+    let index = AcademicCalendarIndex(events: mixed)
+    require(index.day("2026-10-05") == .init(boundaryTypes: [.exam, .holiday, .academic], ongoingCount: 1), "boundary types keep event order")
+    require(!AcademicCalendarIndex(events: [mixed[0], event("adjacent", "2026-10-06", nil)])
+        .periodContinues(from: "2026-10-05", to: "2026-10-06"), "adjacent single days are not a period")
+    require(!AcademicCalendarIndex(events: [event("a", "2026-10-01", "2026-10-03"), event("b", "2026-10-04", "2026-10-06")])
+        .periodContinues(from: "2026-10-03", to: "2026-10-04"), "back-to-back periods stay separate")
+    require(index.periodContinues(from: "2026-10-01", to: "2026-10-10") && !index.periodContinues(from: "2026-10-01", to: "2026-10-11"),
+            "period must cover both days")
+
+    require(!AcademicCalendarIndex(events: [mixed[0]]).periodContinues(from: "2026-10-05", to: "2026-10-05"), "single day is never a period")
+
+    let malformed = [event("empty", "", ""), event("text", "not a date", nil), event("reversed", "2026-10-09", "2026-10-02"),
+                     event("bad-end", "2026-10-03", "someday"), event("short", "2026-10-4", "2026-10-8"),
+                     event("impossible", "2026-02-30", "2026-13-99"), event("no-start", "", "2026-10-04"),
+                     event("huge", "0000-00-00", "9999-99-99"), event("good", "2026-10-04", "2026-10-06")]
+    compare(malformed, from: "2026-09-25", to: "2026-12-31", "malformed")
+    for key in ["", "not a date", "2026-13-99", "~"] { _ = AcademicCalendarIndex(events: malformed).day(key) }
+    compare([], from: "2026-10-01", to: "2026-10-03", "empty")
+    require(AcademicCalendarIndex.empty == AcademicCalendarIndex(events: []) && AcademicCalendarIndex.empty != index, "index equality")
+    print("PASS: day index equals per-event scans for both bundled years, single-day, malformed and empty data")
+}
+
 actor FixtureServer {
     var index: Data
     var documents: [String: Data]
@@ -118,6 +239,9 @@ actor DocumentRaceServer {
         let index = try JSONDecoder().decode(CampusCalendarIndex.self, from: indexData)
         try index.validate()
         let doc = try CampusCalendarDocument.decode(d115, entry: index.calendars.first { $0.academicYear == 115 }!)
+        await checkDateFormatting()
+        let doc114 = try CampusCalendarDocument.decode(d114, entry: index.calendars.first { $0.academicYear == 114 }!)
+        checkIndex([doc114, doc])
         let server = FixtureServer(index: indexData, documents: ["114.json": d114, "115.json": d115])
         let store = AcademicCalendarStore(directory: temp, bundleDirectory: bundle, fetch: { try await server.fetch($0) })
         let sep = instant("2026-09-19T04:00:00Z")
@@ -319,7 +443,8 @@ actor DocumentRaceServer {
 with tempfile.TemporaryDirectory(prefix='niu-calendar-swift-') as folder:
     path = Path(folder)
     main = path / 'Checks.swift'
-    main.write_text(checks.replace('@main struct CalendarClientChecks', widget + '\n@main struct CalendarClientChecks'))
+    main.write_text(checks.replace('@main struct CalendarClientChecks', widget +
+                                   f'\nlet patternsInUse: [String] = {json.dumps(patterns, ensure_ascii=False)}\n' + '\n@main struct CalendarClientChecks'))
     binary = path / 'checks'
     sources = ['NIU-LiveActivities/AcademicCalendarStore.swift',
                'NIU-LiveActivities/DeviceUserAgent.swift',
@@ -328,4 +453,6 @@ with tempfile.TemporaryDirectory(prefix='niu-calendar-swift-') as folder:
     subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-target', 'arm64-apple-macos26.0',
                     '-module-cache-path', '/tmp/niu-calendar-module-cache',
                     *[str(ROOT / s) for s in sources], str(main), '-o', str(binary)], check=True)
-    subprocess.run([str(binary), str(ROOT)], check=True)
+    # A foreign device zone/locale, so output that silently follows the device cannot pass on a Taiwanese Mac.
+    subprocess.run([str(binary), str(ROOT), '-AppleLocale', 'en_US'], check=True,
+                   env={**os.environ, 'TZ': 'America/New_York'})

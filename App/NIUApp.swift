@@ -12,6 +12,7 @@ struct NIUApp: App {
         return ClassScheduleUIFixture.requested || MoodleUIFixtureRoot.isEnabled || EventFavoritesUIFixture.requested ||
             ScholarshipUIFixture.requested ||
             ParkingUIFixtureRoot.isEnabled || CoursePlannerUIFixture.requested || HomeUIFixture.requested ||
+            AcademicCalendarUIFixtureRoot.requested ||
             ProcessInfo.processInfo.arguments.contains("-NIUMailUIFixture") ||
             NativeMailUIFixtureScreen.launchScreen() != nil
         #else
@@ -43,6 +44,8 @@ struct NIUApp: App {
                 CoursePlannerUIFixtureRoot()
             } else if HomeUIFixture.requested {
                 HomeUIFixtureRoot()
+            } else if AcademicCalendarUIFixtureRoot.requested {
+                AcademicCalendarUIFixtureRoot()
             } else if EventFavoritesUIFixture.requested {
                 if EventFavoritesUIFixture.scenario == "batch" {
                     EventBatchRegistrationView(events: EventBatchPreviewFixtures.events, service: EventBatchPreviewFixtures.Service())

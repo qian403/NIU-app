@@ -15,50 +15,60 @@ extension CalendarEventType {
     }
 }
 
-struct CalendarEventCard: View {
+extension View {
+    func calendarCard() -> some View {
+        background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+/// 同一張卡片裡的多筆事項。
+struct CalendarEventGroup: View {
+    let events: [CalendarEvent]
+    /// 需要標示「進行中」的期間。
+    var ongoingIDs: Set<String> = []
+    let onSelect: (CalendarEvent) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(events) { event in
+                if event.id != events.first?.id { Divider().padding(.leading, 32) }
+                CalendarEventRow(event: event, isOngoing: ongoingIDs.contains(event.id)) { onSelect(event) }
+            }
+        }
+        .calendarCard()
+    }
+}
+
+private struct CalendarEventRow: View {
     let event: CalendarEvent
-    var context: String? = nil
-    var isHighlighted = false
+    let isOngoing: Bool
     let onTap: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Button(action: onTap) {
-            HStack(alignment: .top, spacing: 12) {
-                RoundedRectangle(cornerRadius: 2)
+            HStack(spacing: 12) {
+                Capsule()
                     .fill(event.type.tint)
-                    .frame(width: 3)
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(context.map { "\(event.type.rawValue) · \($0)" } ?? event.type.rawValue, systemImage: event.type.icon)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    .frame(width: 4)
+                    .frame(minHeight: 40)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(event.displayTitle)
-                        .font(.headline)
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(dateLabel)
+                    Text(dateLabel + (dynamicTypeSize.isAccessibilitySize ? "\n" : " · ") + event.type.rawValue
+                         + (isOngoing ? " · 進行中" : ""))
                         .font(.subheadline)
+                        .monospacedDigit()
                         .foregroundStyle(.secondary)
-                    if let note = event.description, !note.isEmpty, note != event.title {
-                        Text(note)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
                 }
+                .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .padding(.top, 4)
             }
-            .padding(16)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
-            .overlay {
-                if isHighlighted {
-                    RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.35), lineWidth: 1.5)
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 16))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -67,9 +77,92 @@ struct CalendarEventCard: View {
 
     private var dateLabel: String {
         guard let start = event.start else { return event.dateString }
-        let first = CampusCalendarDate.format(start, "M/d（E）")
+        let first = CampusCalendarDate.format(start, "M/d (EEEEE)")
         guard event.isMultiDay, let end = event.end else { return first }
-        return "\(first) – \(CampusCalendarDate.format(end, "M/d（E）"))"
+        return "\(first) – \(CampusCalendarDate.format(end, "M/d (EEEEE)"))"
+    }
+}
+
+/// 左側日期、右側當天的事項；沒有日期的是先前開始的期間。
+struct CalendarDateSection: View, Equatable {
+    let section: AcademicCalendarEventSection
+    let isSelected: Bool
+    let isToday: Bool
+    let onSelect: (CalendarEvent) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// 捲動時選取日一直變，只重畫有變的日期。
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.section.date == rhs.section.date && lhs.section.events == rhs.section.events
+            && lhs.isSelected == rhs.isSelected && lhs.isToday == rhs.isToday
+    }
+
+    var body: some View {
+        if let date = section.date {
+            let stacked = dynamicTypeSize.isAccessibilitySize
+            let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            layout {
+                Group {
+                    if stacked {
+                        Text(CampusCalendarDate.format(date, "M月d日 EEEE")).font(.headline)
+                    } else {
+                        dayColumn(date)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(CampusCalendarDate.format(date, "M月d日 EEEE"))
+                .accessibilityAddTraits(isSelected ? [.isHeader, .isSelected] : .isHeader)
+                CalendarEventGroup(events: section.events, onSelect: onSelect)
+            }
+        } else {
+            CalendarEventGroup(events: section.events, onSelect: onSelect)
+        }
+    }
+
+    private func dayColumn(_ date: Date) -> some View {
+        VStack(spacing: 2) {
+            Text(CampusCalendarDate.format(date, "d"))
+                .font(.title3.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(isSelected ? Color.white : isToday ? Color.accentColor : Color.primary)
+                .frame(minWidth: 36, minHeight: 36)
+                .background(isSelected ? Color.accentColor : Color.clear, in: Circle())
+            Text(CampusCalendarDate.format(date, "EEE"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(width: 40)
+        .padding(.top, 6)
+    }
+}
+
+struct CalendarNoticeRow: View {
+    let text: String
+    let isLoading: Bool
+    let onRetry: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Label(text, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: onRetry) {
+                Text("重試")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.blue)
+                    .opacity(isLoading ? 0 : 1)
+                    .overlay { if isLoading { ProgressView() } }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isLoading)
+            .accessibilityLabel(isLoading ? "正在更新行事曆" : "重試")
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 16)
+        .calendarCard()
     }
 }
 
@@ -80,39 +173,30 @@ struct CalendarEventDetailSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label(event.type.rawValue, systemImage: event.type.icon)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(event.type.tint)
-                        Text(event.displayTitle)
-                            .font(.title2.bold())
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    dateSection
+                VStack(alignment: .leading, spacing: 16) {
+                    summary
                     if let description = event.description, !description.isEmpty {
-                        textSection("說明", text: description)
+                        textCard("說明", text: description)
                     }
                     if let sourceText = event.sourceText, !sourceText.isEmpty {
-                        textSection("校方原文", text: sourceText)
+                        textCard("校方原文", text: sourceText)
                     }
                     if let url = event.sourceURL {
                         Link(destination: url) {
-                            HStack {
-                                Label("查看校方行事曆 PDF", systemImage: "doc.text")
+                            HStack(spacing: 12) {
+                                Label("校方行事曆 PDF", systemImage: "doc.text")
                                 Spacer(minLength: 8)
-                                Image(systemName: "arrow.up.right")
+                                Image(systemName: "arrow.up.right").accessibilityHidden(true)
                             }
-                            .font(.subheadline.weight(.medium))
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.blue)
                             .padding(16)
-                            .frame(minHeight: 44)
-                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+                            .calendarCard()
                         }
-                        .tint(.primary)
                     }
                 }
-                .padding(24)
-                .frame(maxWidth: 700, alignment: .leading)
+                .padding(20)
+                .frame(maxWidth: 700)
                 .frame(maxWidth: .infinity)
             }
             .navigationTitle("事件詳情")
@@ -122,36 +206,41 @@ struct CalendarEventDetailSheet: View {
                     Button("完成") { dismiss() }
                 }
             }
-            .background(Theme.Colors.background)
+            .background(Color(.systemGroupedBackground).ignoresSafeArea())
         }
         .presentationDragIndicator(.visible)
     }
 
-    private var dateSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("日期", systemImage: "calendar")
-                .font(.subheadline).foregroundStyle(.secondary)
-            if let start = event.start {
-                Text(CampusCalendarDate.format(start, "yyyy年M月d日 EEEE"))
-                    .font(.headline)
-                if event.isMultiDay, let end = event.end {
-                    Text("至 \(CampusCalendarDate.format(end, "yyyy年M月d日 EEEE"))")
-                        .font(.headline)
-                    Text("含開始與結束當天")
-                        .font(.caption).foregroundStyle(.secondary)
+    private var summary: some View {
+        HStack(spacing: 12) {
+            Capsule().fill(event.type.tint).frame(width: 4)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(event.displayTitle).font(.title2.bold())
+                VStack(alignment: .leading, spacing: 2) {
+                    if let start = event.start {
+                        Text(CampusCalendarDate.format(start, "yyyy年M月d日 EEEE"))
+                        if event.isMultiDay, let end = event.end {
+                            Text("至 \(CampusCalendarDate.format(end, "yyyy年M月d日 EEEE"))")
+                        }
+                    }
                 }
+                Text(event.type.rawValue).font(.subheadline).foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(16)
+        .calendarCard()
     }
 
-    private func textSection(_ title: String, text: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-            Text(text).font(.body).textSelection(.enabled)
+    private func textCard(_ title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text(text).textSelection(.enabled)
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .calendarCard()
     }
 }
 
