@@ -225,6 +225,8 @@ struct HomeView: View {
             #endif
             if scheduleViewModel.loadState == .idle {
                 scheduleViewModel.loadSchedule()
+            } else {
+                scheduleViewModel.updateForNewTermIfNeeded()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .classScheduleDidUpdate)) { _ in
@@ -232,6 +234,10 @@ struct HomeView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             loadTodayCourses()
+            #if DEBUG
+            if HomeUIFixture.requested { return }
+            #endif
+            scheduleViewModel.updateForNewTermIfNeeded()
         }
         .task {
             #if DEBUG

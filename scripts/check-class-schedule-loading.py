@@ -218,6 +218,76 @@ let timeoutMessage = "課表更新逾時，請稍後再試"
                 && !cached.isFetchingInBackground, "timeout keeps the cached timetable")
         print("PASS: cached timetable survives a timeout")
 
+        // A new semester replaces the old timetable only with different courses.
+        func at(_ text: String) -> Date { ISO8601DateFormatter().date(from: text + ":00+08:00")! }
+        var clock = at("2027-01-20T09:00")
+        func termModel() -> ClassScheduleViewModel { ClassScheduleViewModel(loadTimeout: .milliseconds(300), now: { clock }) }
+        func table(_ name: String, room: String = "") -> [[String]] { [["節次時間", "星期一"], ["第1節\n08:10~09:00", "教師\n\(name)\n\(room)"]] }
+        func shown(_ model: ClassScheduleViewModel) -> String? { model.schedule?.periods.first?.course(for: 0)?.name }
+        let requestsBefore = service.requests
+        let term = termModel()
+        term.loadSchedule()
+        term.refresh()
+        term.handleWebResult(.success(table("舊課")), generation: term.loadGeneration)
+        clock = at("2027-01-31T23:59")
+        term.updateForNewTermIfNeeded()
+        require(!term.showWebView, "the same semester needs no update")
+
+        clock = at("2027-02-01T00:01")
+        term.updateForNewTermIfNeeded()
+        require(term.showWebView && term.loadState != .loading && shown(term) == "舊課", "the old timetable stays while updating")
+        term.handleWebResult(.success(table("舊課", room: "新教室")), generation: term.loadGeneration)
+        require(!term.isRefreshing && shown(term) == "舊課" && term.loadState == .fresh
+                && term.schedule?.fetchedAt == at("2027-01-20T09:00"), "a school page that has not switched changes nothing")
+        clock = at("2027-02-01T05:00")
+        let relaunched = termModel()
+        relaunched.loadSchedule()
+        require(!relaunched.showWebView && relaunched.loadState == .cached, "attempts are spaced out, also across launches")
+
+        clock = at("2027-02-01T06:02")
+        relaunched.updateForNewTermIfNeeded()
+        relaunched.handleWebResult(.success([["節次時間", "星期一"], ["第1節\n08:10~09:00", ""]]), generation: relaunched.loadGeneration)
+        require(shown(relaunched) == "舊課" && !relaunched.isRefreshing, "an empty page must not erase the timetable")
+        clock = at("2027-02-01T12:03")
+        relaunched.updateForNewTermIfNeeded()
+        relaunched.handleWebResult(.sessionExpired, generation: relaunched.loadGeneration)
+        try await pause(50)
+        require(service.requests == requestsBefore && shown(relaunched) == "舊課" && !relaunched.isRefreshing,
+                "an automatic update never asks for login")
+        clock = at("2027-02-01T18:04")
+        relaunched.updateForNewTermIfNeeded()
+        relaunched.handleWebResult(.notAvailable("暫不開放"), generation: relaunched.loadGeneration)
+        require(relaunched.loadState == .cached && shown(relaunched) == "舊課", "a closed school page keeps the timetable")
+        clock = at("2027-02-02T00:05")
+        relaunched.updateForNewTermIfNeeded()
+        try await waitUntil("a stuck automatic update ends") { !relaunched.isRefreshing }
+        require(relaunched.loadState == .cached && shown(relaunched) == "舊課", "a timeout keeps the timetable")
+
+        // Pulling to refresh on 2/3 while the school still serves old courses must not count as the new semester.
+        clock = at("2027-02-03T09:00")
+        relaunched.refresh()
+        relaunched.handleWebResult(.success(table("舊課")), generation: relaunched.loadGeneration)
+        require(relaunched.loadState == .fresh && relaunched.schedule?.fetchedAt == clock, "a manual refresh is accepted")
+        clock = at("2027-02-10T09:00")
+        relaunched.updateForNewTermIfNeeded()
+        require(relaunched.showWebView, "unchanged courses are still the old semester's")
+        relaunched.handleWebResult(.success(table("新課")), generation: relaunched.loadGeneration)
+        require(shown(relaunched) == "新課" && relaunched.loadState == .fresh, "new courses replace the old ones")
+        clock = at("2027-06-30T09:00")
+        let settled = termModel()
+        settled.loadSchedule()
+        require(shown(settled) == "新課" && !settled.showWebView, "the new timetable persists without further updates")
+
+        // The user's refresh takes over a running automatic update, including its login.
+        clock = at("2027-08-01T09:00")
+        settled.updateForNewTermIfNeeded()
+        settled.refresh()
+        settled.handleWebResult(.sessionExpired, generation: settled.loadGeneration)
+        try await waitUntil("a joined refresh may log in") { service.pending != nil }
+        settled.cancelLoading()
+        service.complete(false)
+        print("PASS: a new semester updates quietly and only when the courses change")
+
         let errors = NavigationErrors()
         require(errors.report(NSURLErrorDomain, NSURLErrorCancelled) == 0, "a superseded navigation is not a failure")
         require(errors.report("WebKitErrorDomain", 102) == 0, "an interrupted frame load is not a failure")
@@ -241,6 +311,7 @@ with tempfile.TemporaryDirectory(prefix="niu-schedule-loading-") as directory:
     sources = []
     for path in ["NIU-LiveActivities/ClassScheduleModels.swift", "NIU-LiveActivities/CustomCourseModels.swift",
                  "Features/ClassSchedule/Services/CustomCourseStore.swift",
+                 "Features/ClassSchedule/Models/ScheduleShareModels.swift",
                  "Features/ClassSchedule/ViewModels/ClassScheduleViewModel.swift"]:
         copy = folder / Path(path).name
         copy.write_text(isolated((ROOT / path).read_text()))

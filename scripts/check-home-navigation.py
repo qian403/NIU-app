@@ -121,6 +121,7 @@ struct FixtureUser: Equatable {
     var showWebView = false
     var loadGeneration = 0
     func loadSchedule() {}
+    func updateForNewTermIfNeeded() {}
     func handleWebResult(_ result: Bool, generation: Int) {}
     func refreshAndWait() async {}
 }

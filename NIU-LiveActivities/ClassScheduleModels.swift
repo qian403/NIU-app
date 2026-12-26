@@ -135,6 +135,24 @@ nonisolated struct ClassSchedule: Codable {
     let dayHeaders: [String]  // e.g. ["星期一", "星期二", ...]
     let fetchedAt: Date
     var ownerSessionID: String?
+    /// When these courses were first seen. The school page names no semester and may keep serving
+    /// the previous one, so refetching the same courses does not make them the new semester's.
+    var coursesSince: Date?
+
+    /// Same course names in the same slots; a changed room or teacher is still the same timetable.
+    func hasSameCourses(as other: ClassSchedule) -> Bool {
+        func names(_ schedule: ClassSchedule) -> [String: String] {
+            var result: [String: String] = [:]
+            for period in schedule.periods {
+                for (day, course) in period.courses {
+                    let header = Int(day).flatMap { schedule.dayHeaders.indices.contains($0) ? schedule.dayHeaders[$0] : nil }
+                    result["\(header ?? day)|\(period.id)"] = course.name
+                }
+            }
+            return result
+        }
+        return names(self) == names(other)
+    }
 
     /// Short single-character day labels (e.g. ["一","二","三","四","五"])
     var shortDayLabels: [String] {

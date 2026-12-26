@@ -44,15 +44,21 @@ final class ClassScheduleViewModel: ObservableObject {
     private var sessionRefreshTask: Task<Void, Never>?
     private var timeoutTask: Task<Void, Never>?
     private let loadTimeout: Duration
+    private let now: () -> Date
+    /// A new-semester update nobody asked for: it never prompts for login or replaces courses with nothing.
+    private var isAutomatic = false
+    private static let lastAutomaticUpdateKey = "classSchedule.lastAutomaticUpdate"
 
     private let cacheKey = "classSchedule.v2.cachedData"
     private let appGroupIdentifier = "group.dev.chien.niuapp"
 
     /// `nil` resolves to `.shared` inside the main-actor init; a default argument would be
     /// evaluated in the caller's nonisolated context.
-    init(customCourses: CustomCourseStore? = nil, loadTimeout: Duration = .seconds(90)) {
+    init(customCourses: CustomCourseStore? = nil, loadTimeout: Duration = .seconds(90),
+         now: @escaping () -> Date = { Date() }) {
         let customCourses = customCourses ?? .shared
         self.loadTimeout = loadTimeout
+        self.now = now
         self.customCourses = customCourses
         // @Published emits before the store's value changes, so use the emitted list.
         customCourseSubscription = customCourses.$courses.dropFirst().sink { [weak self] courses in
@@ -137,9 +143,26 @@ final class ClassScheduleViewModel: ObservableObject {
             schedule = cached
             selectedDayIndex = todayDayIndex
             loadState = .cached
+            updateForNewTermIfNeeded()
         } else {
             startLoading()
         }
+    }
+
+    /// Replaces a timetable left over from an earlier semester, keeping it on screen meanwhile.
+    /// The school may switch days late, so this repeats, sparingly, until the courses change.
+    func updateForNewTermIfNeeded() {
+        guard !isRefreshing, let cached = loadFromCache() else { return }
+        let current = now()
+        let term = ScheduleShareTerm(containing: cached.coursesSince ?? cached.fetchedAt)
+        guard term < ScheduleShareTerm(containing: current) else { return }
+        let interval: TimeInterval = current.timeIntervalSince(term.endDate) < 45 * 86_400 ? 6 * 3600 : 86_400
+        if let last = UserDefaults.standard.object(forKey: Self.lastAutomaticUpdateKey) as? Date,
+           last <= current, current.timeIntervalSince(last) < interval { return }
+        UserDefaults.standard.set(current, forKey: Self.lastAutomaticUpdateKey)
+        schedule = cached
+        startLoading()
+        isAutomatic = true
     }
 
     /// Loads the bundled/cached campus calendar for the current academic year so the week
@@ -157,6 +180,8 @@ final class ClassScheduleViewModel: ObservableObject {
 
     /// Joins the load in progress, if any; its timeout guarantees that it ends.
     func refresh() {
+        // Joining an automatic update makes it the user's own.
+        isAutomatic = false
         guard !isRefreshing else { return }
         startLoading()
     }
@@ -205,9 +230,16 @@ final class ClassScheduleViewModel: ObservableObject {
 
         switch result {
         case .success(let rows):
+            let wasAutomatic = isAutomatic
             finishOperation()
             var parsed = parseTableRows(rows)
             parsed.ownerSessionID = loadingSessionID
+            parsed.coursesSince = parsed.fetchedAt
+            if let previous = loadFromCache() {
+                let isUnchanged = parsed.hasSameCourses(as: previous)
+                if wasAutomatic, isUnchanged || parsed.periods.allSatisfy(\.courses.isEmpty) { return }
+                if isUnchanged { parsed.coursesSince = previous.coursesSince ?? previous.fetchedAt }
+            }
             schedule = parsed
             // Recalculate today's index now that we have the real day headers
             selectedDayIndex = todayDayIndex
@@ -222,7 +254,8 @@ final class ClassScheduleViewModel: ObservableObject {
             // Try a transparent SSO re-login first (only once per operation).
             // While re-auth is happening the user still sees the cached schedule
             // (or the loading spinner if there is no cache yet).
-            guard !sessionRefreshAttempted else {
+            // An automatic update must not bring up the login page; it is tried again later.
+            guard !isAutomatic, !sessionRefreshAttempted else {
                 fail("登入工作階段已過期，請重新登入")
                 return
             }
@@ -266,6 +299,7 @@ final class ClassScheduleViewModel: ObservableObject {
         isRefreshing = false
         isFetchingInBackground = false
         sessionRefreshAttempted = false
+        isAutomatic = false
     }
 
     /// A cached timetable stays on screen; only an empty screen shows the error.
@@ -279,7 +313,7 @@ final class ClassScheduleViewModel: ObservableObject {
     private func parseTableRows(_ rows: [[String]]) -> ClassSchedule {
         guard rows.count > 1 else {
             return ClassSchedule(
-                periods: [], dayCount: 5, dayHeaders: [], fetchedAt: Date())
+                periods: [], dayCount: 5, dayHeaders: [], fetchedAt: now())
         }
 
         // Header row can be either:
@@ -332,7 +366,7 @@ final class ClassScheduleViewModel: ObservableObject {
             periods: periods,
             dayCount: dayCount,
             dayHeaders: dayHeaders,
-            fetchedAt: Date()
+            fetchedAt: now()
         )
     }
 
