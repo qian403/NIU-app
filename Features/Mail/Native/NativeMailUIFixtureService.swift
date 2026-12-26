@@ -73,7 +73,18 @@ actor NativeMailUIFixtureService: NativeMailServing {
             folder.unreadCount = (mail[folder.id] ?? []).filter(\.unread).count
             return folder
         }
-        return MailInboxSnapshot(folders: counted, messages: Array(messages.prefix(max(0, limit))), total: messages.count)
+        let page = Array(messages.prefix(max(0, limit)))
+        return MailInboxSnapshot(folders: counted, messages: page, total: messages.count,
+                                 older: page.count < messages.count ? page.last?.id : nil)
+    }
+
+    func older(credentials: MailCredentials, than cursor: MailMessageKey, limit: Int) async throws -> MailOlderPage {
+        try Task.checkCancellation()
+        let messages = mail[cursor.folder] ?? []
+        let remaining = messages.filter { $0.id.uid < cursor.uid }
+        let page = Array(remaining.prefix(max(0, limit)))
+        return MailOlderPage(messages: page, total: messages.count, window: messages.count - remaining.count + page.count,
+                             older: page.count < remaining.count ? page.last?.id : nil)
     }
 
     private func summary(_ key: MailMessageKey) throws -> MailSummary {

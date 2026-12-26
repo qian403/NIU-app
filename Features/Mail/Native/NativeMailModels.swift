@@ -60,6 +60,16 @@ nonisolated struct MailInboxSnapshot: Sendable {
     let folders: [MailFolder]
     let messages: [MailSummary]
     let total: Int
+    /// Lowest fetched UID while older mail remains; nil at the end of the folder.
+    var older: MailMessageKey? = nil
+}
+
+nonisolated struct MailOlderPage: Sendable {
+    let messages: [MailSummary]
+    let total: Int
+    /// Newest messages (by sequence) a refresh must request to cover this page.
+    let window: Int
+    let older: MailMessageKey?
 }
 
 nonisolated struct MailAttachmentInfo: Identifiable, Sendable {
@@ -339,6 +349,8 @@ nonisolated enum NativeMailError: Error, LocalizedError {
 
 nonisolated protocol NativeMailServing: Sendable {
     func inbox(credentials: MailCredentials, folder: String, limit: Int) async throws -> MailInboxSnapshot
+    /// Messages below the cursor's UID, newest first. Throws `changedMailbox` when UIDVALIDITY differs.
+    func older(credentials: MailCredentials, than cursor: MailMessageKey, limit: Int) async throws -> MailOlderPage
     func message(credentials: MailCredentials, key: MailMessageKey) async throws -> MailMessageContent
     func attachment(credentials: MailCredentials, key: MailMessageKey, part: String, maximumBytes: Int) async throws -> Data
     func setSeen(credentials: MailCredentials, key: MailMessageKey, seen: Bool) async throws

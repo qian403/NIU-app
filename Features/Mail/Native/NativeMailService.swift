@@ -59,6 +59,7 @@ nonisolated struct NativeMailService: NativeMailServing {
             guard count > 0 else { return MailInboxSnapshot(folders: folders, messages: [], total: 0) }
             let start = max(1, count - min(1000, max(1, limit)) + 1)
             var summaries: [MailSummary] = []
+            var lowest = UInt32.max
             // Bound each FETCH and check cancellation between chunks.
             for lower in stride(from: start, through: count, by: 50) {
                 try Task.checkCancellation()
@@ -66,32 +67,69 @@ nonisolated struct NativeMailService: NativeMailServing {
                     sequenceRange: SequenceNumber(UInt32(lower))...SequenceNumber(UInt32(min(count, lower + 49))),
                     options: [.envelope, .internalDate, .flags, .bodyStructure],
                     headerFields: ["To", "Cc"])
-                for header in headers where !header.flags.contains(.deleted) {
-                    guard let uid = header.uid, uid.value > 0 else { throw NativeMailError.invalidResponse }
-                    let structure = Message(header: header, parts: header.parts)
-                    var preview: String?
-                    // Every message in this <=50-message chunk gets at most 1 KiB
-                    // BODY.PEEK. Never download attachments or a complete message.
-                    // A truncated transfer encoding may not decode; omit that preview.
-                    if var part = structure.bodies.first(where: { $0.contentType.lowercased().hasPrefix("text/plain") }) {
-                        part.data = try? await server.fetchPart(section: part.section, of: uid, offset: 0, count: 1024)
-                        preview = part.textContent.map { String($0.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").prefix(240)) }
-                    }
-                    try Task.checkCancellation()
-                    let sender = header.fromAddresses.mailboxes.first
-                    summaries.append(MailSummary(
-                        id: MailMessageKey(folder: folder, validity: selection.uidValidity.value, uid: uid.value),
-                        subject: header.subject.flatMap { $0.isEmpty ? nil : $0 } ?? "（無主旨）",
-                        sender: header.from ?? "未知寄件者", date: header.date ?? header.internalDate,
-                        unread: !header.flags.contains(.seen), to: header.to, cc: header.cc,
-                        hasAttachment: !Self.catalog(structure).attachments.isEmpty, flagged: header.flags.contains(.flagged),
-                        preview: preview, senderName: sender?.name ?? "", senderAddress: sender?.address ?? ""))
-                }
+                // Deleted messages count too: a fully filtered window must still have a cursor.
+                lowest = min(lowest, headers.compactMap { $0.uid?.value }.min() ?? lowest)
+                summaries += try await Self.summaries(server: server, headers: headers, folder: folder,
+                                                      validity: selection.uidValidity.value)
             }
             // UID is stable within UIDVALIDITY, unlike changing sequence numbers.
             let unique = Dictionary(summaries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            return MailInboxSnapshot(folders: folders, messages: unique.values.sorted { $0.id.uid > $1.id.uid }, total: count)
+            return MailInboxSnapshot(
+                folders: folders, messages: unique.values.sorted { $0.id.uid > $1.id.uid }, total: count,
+                older: start > 1 ? MailMessageKey(folder: folder, validity: selection.uidValidity.value, uid: lowest) : nil)
         }
+    }
+
+    @concurrent
+    func older(credentials: MailCredentials, than cursor: MailMessageKey, limit: Int) async throws -> MailOlderPage {
+        try await withIMAP(credentials: credentials) { server in
+            let selection = try await server.examineMailbox(cursor.folder)
+            guard selection.uidValidity.value == cursor.validity else { throw NativeMailError.changedMailbox }
+            let count = selection.messageCount
+            guard count > 0, cursor.uid > 1 else { return MailOlderPage(messages: [], total: count, window: 0, older: nil) }
+            try Task.checkCancellation()
+            // Returns UIDs only, no headers. Sequence numbers shift with new or expunged mail, so never derive the page from them.
+            let found = try await server.extendedSearch(identifierSet: UIDSet(UID(1)...UID(cursor.uid - 1)),
+                                                        criteria: [.undeleted]).all ?? UIDSet()
+            let newest = found.ranges.reversed().lazy.flatMap { $0.reversed() }.prefix(min(50, max(1, limit)))
+            let page = Array(newest).map { UID($0) }
+            guard let lowest = page.last else { return MailOlderPage(messages: [], total: count, window: 0, older: nil) }
+            try Task.checkCancellation()
+            let headers = try await server.fetchMessageInfosBulk(
+                using: UIDSet(page), options: [.envelope, .internalDate, .flags, .bodyStructure], headerFields: ["To", "Cc"])
+            let messages = try await Self.summaries(server: server, headers: headers, folder: cursor.folder, validity: cursor.validity)
+            // Advance past the requested UIDs even if every one vanished after the search.
+            return MailOlderPage(
+                messages: messages.sorted { $0.id.uid > $1.id.uid }, total: count,
+                window: headers.map { count - Int($0.sequenceNumber.value) + 1 }.max() ?? 0,
+                older: found.count > page.count ? MailMessageKey(folder: cursor.folder, validity: cursor.validity, uid: lowest.value) : nil)
+        }
+    }
+
+    private static func summaries(server: IMAPServer, headers: [MessageInfo], folder: String, validity: UInt32) async throws -> [MailSummary] {
+        var summaries: [MailSummary] = []
+        for header in headers where !header.flags.contains(.deleted) {
+            guard let uid = header.uid, uid.value > 0 else { throw NativeMailError.invalidResponse }
+            let structure = Message(header: header, parts: header.parts)
+            var preview: String?
+            // Every message in this <=50-message chunk gets at most 1 KiB
+            // BODY.PEEK. Never download attachments or a complete message.
+            // A truncated transfer encoding may not decode; omit that preview.
+            if var part = structure.bodies.first(where: { $0.contentType.lowercased().hasPrefix("text/plain") }) {
+                part.data = try? await server.fetchPart(section: part.section, of: uid, offset: 0, count: 1024)
+                preview = part.textContent.map { String($0.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").prefix(240)) }
+            }
+            try Task.checkCancellation()
+            let sender = header.fromAddresses.mailboxes.first
+            summaries.append(MailSummary(
+                id: MailMessageKey(folder: folder, validity: validity, uid: uid.value),
+                subject: header.subject.flatMap { $0.isEmpty ? nil : $0 } ?? "（無主旨）",
+                sender: header.from ?? "未知寄件者", date: header.date ?? header.internalDate,
+                unread: !header.flags.contains(.seen), to: header.to, cc: header.cc,
+                hasAttachment: !Self.catalog(structure).attachments.isEmpty, flagged: header.flags.contains(.flagged),
+                preview: preview, senderName: sender?.name ?? "", senderAddress: sender?.address ?? ""))
+        }
+        return summaries
     }
 
     private static func catalog(_ message: Message) -> MailPartCatalog {

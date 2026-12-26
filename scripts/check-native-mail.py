@@ -47,7 +47,9 @@ html_view_source = (root / "Features/Mail/Native/MailHTMLView.swift").read_text(
 assert 'allowsContentJavaScript = false' in html_view_source and 'in: .defaultClient' in html_view_source
 assert 'UIFontMetrics' not in html_view_source
 app_info = plistlib.loads((root / "App/Info.plist").read_bytes())
-assert "NSAppTransportSecurity" not in app_info, "Mail must not introduce app-wide ATS exceptions"
+# Only the ccsys1 exception owned by check-school-trust.py; mail must not add its own.
+assert app_info.get("NSAppTransportSecurity") == {"NSExceptionDomains": {"ccsys1.niu.edu.tw": {
+    "NSExceptionAllowsInsecureHTTPLoads": True, "NSIncludesSubdomains": False}}}, "Mail must not introduce ATS exceptions"
 service_source = (root / "Features/Mail/Native/NativeMailService.swift").read_text()
 components_source = (root / "Features/Mail/Native/MailComponents.swift").read_text()
 assert "offset: 0, count: 1024" in service_source and "count - 8" not in service_source
@@ -77,6 +79,9 @@ assert "server.append(email: sentEmail" in service_source
 assert "count: encodedLimit + 1" in service_source
 assert "MailTransferPolicy.responseBufferLimit" in service_source
 assert "UInt64(MailTransferPolicy.attachmentEncodedLimit + 1)" in service_source
+# Run the exact production list paging against an in-memory IMAP mailbox.
+inbox_paging = service_source[service_source.index("    @concurrent\n    func inbox("):
+                              service_source.index("    private static func catalog(")]
 checks = r'''
 import Foundation
 import Combine
@@ -91,6 +96,7 @@ import WebKit
 // Default dependency is deliberately unusable. Every model below receives a controlled fixture.
 nonisolated struct NativeMailService: NativeMailServing {
     func inbox(credentials: MailCredentials, folder: String, limit: Int) async throws -> MailInboxSnapshot { fatalError() }
+    func older(credentials: MailCredentials, than cursor: MailMessageKey, limit: Int) async throws -> MailOlderPage { fatalError() }
     func message(credentials: MailCredentials, key: MailMessageKey) async throws -> MailMessageContent { fatalError() }
     func attachment(credentials: MailCredentials, key: MailMessageKey, part: String, maximumBytes: Int) async throws -> Data { fatalError() }
     func setSeen(credentials: MailCredentials, key: MailMessageKey, seen: Bool) async throws { fatalError() }
@@ -140,6 +146,7 @@ actor Fixture: NativeMailServing {
         inboxCalls += 1; usernames.append(credentials.username)
         return try await withCheckedThrowingContinuation { inboxWaiters[credentials.username + ":" + folder] = $0 }
     }
+    func older(credentials: MailCredentials, than cursor: MailMessageKey, limit: Int) async throws -> MailOlderPage { fatalError() }
     func message(credentials: MailCredentials, key: MailMessageKey) async throws -> MailMessageContent {
         try await withCheckedThrowingContinuation { detailWaiters[key.uid] = $0 }
     }
@@ -185,6 +192,251 @@ func summary(_ uid: UInt32, folder: String = "INBOX") -> MailSummary {
         try await Task.sleep(for: .milliseconds(2))
     }
     fatalError("Fixture did not reach expected state")
+}
+// Only the SwiftMail surface used by list paging; UID sets are the locked checkout's source.
+nonisolated enum IMAPFlag { case seen, flagged, deleted }
+nonisolated enum FetchItem { case envelope, internalDate, flags, bodyStructure }
+nonisolated enum SearchKey { case undeleted }
+nonisolated struct MessagePart: Sendable {
+    let contentType = "text/plain", section = 1
+    var data: Data?
+    var textContent: String? { data.map { String(decoding: $0, as: UTF8.self) } }
+}
+nonisolated struct MessageInfo: Sendable {
+    struct Sender: Sendable { let name: String?, address: String }
+    struct Senders: Sendable { let mailboxes: [Sender] }
+    let sequenceNumber: SequenceNumber, uid: UID?, flags: [IMAPFlag]
+    let parts = [MessagePart()], subject: String? = "合成信件", from: String? = "fixture@example.com"
+    let fromAddresses = Senders(mailboxes: []), date: Date? = nil, internalDate: Date? = nil, to: [String] = [], cc: [String] = []
+}
+nonisolated struct Message { let bodies: [MessagePart]; init(header: MessageInfo, parts: [MessagePart]) { bodies = parts } }
+actor IMAPServer {
+    struct Validity: Sendable { let value: UInt32 }
+    struct Selection: Sendable { let uidValidity: Validity, messageCount: Int }
+    struct Folder: Sendable { let name: String; let isSelectable = true }
+    struct Status: Sendable { let unseenCount: Int? }
+    struct Found: Sendable { let all: UIDSet? }
+    struct Stored { let uid: UInt32; var flags: [IMAPFlag] = [] }
+    var stored: [Stored], validity: UInt32 = 77
+    var headers = 0, previews = 0, listings = 0, searches = 0, failures = 0, vanishing = false
+    var gated = false, gate: CheckedContinuation<Void, Never>?
+    init(_ uids: ClosedRange<UInt32>) { stored = uids.map { Stored(uid: $0) } }
+
+    func arrive(_ count: UInt32) { for _ in 0..<count { stored.append(Stored(uid: stored.last!.uid + 1)) } }
+    func expunge(_ uids: ClosedRange<UInt32>) { stored.removeAll { uids.contains($0.uid) } }
+    func mark(_ uids: ClosedRange<UInt32>, _ flag: IMAPFlag) {
+        for index in stored.indices where uids.contains(stored[index].uid) { stored[index].flags.append(flag) }
+    }
+    func rebuild(_ uids: ClosedRange<UInt32>, validity: UInt32) { stored = uids.map { Stored(uid: $0) }; self.validity = validity }
+    func fail(_ count: Int) { failures = count }
+    func vanishAfterSearch() { vanishing = true }
+    func hold() { gated = true }
+    func takeGate() { gated = false; gate = nil } // The test resumes the taken continuation itself.
+    func release() { gated = false; gate?.resume(); gate = nil }
+    func enter() async throws {
+        if gated { await withCheckedContinuation { gate = $0 } } // Ignores cancellation, like a late reply.
+        if failures > 0 { failures -= 1; throw NativeMailError.connection }
+    }
+
+    func listMailboxes() -> [Folder] { listings += 1; return [Folder(name: "INBOX"), Folder(name: "Sent")] }
+    func mailboxStatus(_ name: String) -> Status { Status(unseenCount: stored.count) }
+    func examineMailbox(_ name: String) -> Selection { Selection(uidValidity: Validity(value: validity), messageCount: stored.count) }
+    private func fetch(_ matches: (Int, UInt32) -> Bool) -> [MessageInfo] {
+        let result = stored.enumerated().filter { matches($0.offset + 1, $0.element.uid) }.map {
+            MessageInfo(sequenceNumber: SequenceNumber($0.offset + 1), uid: UID($0.element.uid), flags: $0.element.flags)
+        }
+        headers += result.count
+        return result
+    }
+    func fetchMessageInfos(sequenceRange: ClosedRange<SequenceNumber>, options: [FetchItem], headerFields: [String]) -> [MessageInfo] {
+        fetch { sequence, _ in sequenceRange.contains(SequenceNumber(sequence)) }
+    }
+    func fetchMessageInfosBulk(using set: UIDSet, options: [FetchItem], headerFields: [String]) -> [MessageInfo] {
+        precondition(set.count <= 50, "bounded UID FETCH")
+        return fetch { _, uid in set.contains(UID(uid)) }
+    }
+    func extendedSearch(identifierSet: UIDSet, criteria: [SearchKey]) -> Found {
+        precondition(criteria == [.undeleted]); searches += 1
+        let uids = stored.filter { identifierSet.contains(UID($0.uid)) && !$0.flags.contains(.deleted) }.map { UID($0.uid) }
+        if vanishing { vanishing = false; let gone = Set(uids.suffix(50).map(\.value)); stored.removeAll { gone.contains($0.uid) } }
+        return Found(all: uids.isEmpty ? nil : UIDSet(uids))
+    }
+    func fetchPart(section: Int, of uid: UID, offset: Int, count: Int) -> Data {
+        precondition(offset == 0 && count == 1024); previews += 1
+        return Data("preview".utf8)
+    }
+}
+nonisolated struct WireService: NativeMailServing {
+    let server: IMAPServer
+    func withIMAP<T: Sendable>(credentials: MailCredentials, operation: @Sendable (IMAPServer) async throws -> T) async throws -> T {
+        let result: T
+        do { result = try await operation(server) } catch { try await server.enter(); throw error }
+        try await server.enter()
+        return result
+    }
+    static func folderRole(_ folder: IMAPServer.Folder) -> MailFolder.Role { folder.name == "INBOX" ? .inbox : .sent }
+    static func catalog(_ message: Message) -> MailPartCatalog { MailPartCatalog([]) }
+    func message(credentials: MailCredentials, key: MailMessageKey) async throws -> MailMessageContent { fatalError() }
+    func attachment(credentials: MailCredentials, key: MailMessageKey, part: String, maximumBytes: Int) async throws -> Data { fatalError() }
+    func setSeen(credentials: MailCredentials, key: MailMessageKey, seen: Bool) async throws { await server.mark(key.uid...key.uid, .seen) }
+    func setFlagged(credentials: MailCredentials, key: MailMessageKey, flagged: Bool) async throws { await server.mark(key.uid...key.uid, .flagged) }
+    func moveToTrash(credentials: MailCredentials, key: MailMessageKey, allowMarkDeleted: Bool) async throws { await server.expunge(key.uid...key.uid) }
+    func send(credentials: MailCredentials, draft: MailDraft) async throws -> MailSendOutcome { fatalError() }
+}
+@MainActor func checkPaging(_ fileStore: MailLocalFiles) async throws {
+    var session = "paging"
+    func open(_ server: IMAPServer) async throws -> NativeMailViewModel {
+        let model = NativeMailViewModel(service: WireService(server: server), fileStore: fileStore,
+            session: { session }, credentials: { ("paging", "synthetic") })
+        model.prepare(account: "paging")
+        try await settle { !model.isLoading }
+        return model
+    }
+    func more(_ model: NativeMailViewModel) async throws {
+        precondition(model.canLoadMore)
+        model.reload(more: true)
+        try await settle { !model.isLoading }
+    }
+    func uids(_ model: NativeMailViewModel) -> [UInt32] { model.messages.map(\.id.uid) }
+    func down(_ range: ClosedRange<UInt32>) -> [UInt32] { range.reversed() }
+
+    // Linear cost: 500 messages in ten pages fetch 500 headers and previews, not 2,750.
+    var server = IMAPServer(1001...1620)
+    var model = try await open(server)
+    for page in 1...10 {
+        precondition(uids(model) == down(UInt32(1621 - page * 50)...1620))
+        let headers = await server.headers, previews = await server.previews
+        precondition(headers == page * 50 && previews == page * 50, "each page fetches only itself")
+        if page < 10 { model.loadMoreIfNeeded(model.messages.last!); try await settle { !model.isLoading } }
+    }
+    var listings = await server.listings
+    precondition(listings == 1, "older pages do not relist folders")
+    // Refresh still covers the loaded range, then reaching the first message stops.
+    await model.refresh()
+    precondition(uids(model) == down(1121...1620) && model.canLoadMore)
+    try await more(model); try await more(model); try await more(model)
+    precondition(uids(model) == down(1001...1620) && !model.canLoadMore, "stops at the first message")
+    let searches = await server.searches
+    model.reload(more: true); model.loadMoreIfNeeded(model.messages.last!)
+    precondition(!model.isLoading)
+    let finalSearches = await server.searches
+    precondition(finalSearches == searches)
+    print("PASS: 500 messages cost 500 header + 500 preview fetches; refresh keeps the range; stops at the end")
+
+    // New mail shifts every sequence number; local state on visible rows survives.
+    server = IMAPServer(1...160); model = try await open(server)
+    await server.hold(); model.reload(more: true)
+    try await settle { await server.gate != nil }
+    await server.arrive(7); await server.release()
+    try await settle { !model.isLoading }
+    model.setSeen(model.messages[0], seen: true)
+    try await settle { model.pendingMutations.isEmpty }
+    model.moveToTrash(model.messages[1])
+    try await settle { model.pendingMutations.isEmpty }
+    await server.arrive(3)
+    try await more(model); try await more(model)
+    precondition(uids(model) == [160] + down(1...158) && !model.canLoadMore, "no gap or duplicate after arrivals")
+    precondition(!model.messages[0].unread, "older pages leave local flags alone")
+    await model.refresh()
+    precondition(uids(model) == down(160...170) + down(1...158), "refresh shows arrivals and keeps the loaded range")
+
+    // Expunged messages, including the anchor itself, neither skip nor repeat mail.
+    server = IMAPServer(1...200); model = try await open(server)
+    await server.expunge(141...151)
+    try await more(model)
+    precondition(uids(model) == down(152...200) + [151] + down(91...140), "expunge above/below the anchor")
+    print("PASS: arrivals and expunges between pages cause no gaps or duplicates")
+
+    // Fully filtered windows continue; deleted mail is skipped on the server.
+    server = IMAPServer(1...230)
+    await server.mark(61...230, .deleted)
+    model = try await open(server)
+    precondition(model.messages.isEmpty && model.canLoadMore, "a fully deleted first window can continue")
+    try await more(model)
+    precondition(uids(model) == down(11...60))
+    await model.refresh()
+    precondition(uids(model) == down(11...60), "refresh covers the deleted span")
+    try await more(model)
+    precondition(uids(model) == down(1...60) && !model.canLoadMore)
+    server = IMAPServer(1...120); model = try await open(server)
+    await server.vanishAfterSearch()
+    try await more(model)
+    precondition(uids(model) == down(71...120) && model.canLoadMore, "an empty page still advances")
+    try await more(model)
+    precondition(uids(model) == down(71...120) + down(1...20) && !model.canLoadMore)
+    server = IMAPServer(1...120)
+    await server.mark(1...70, .deleted)
+    model = try await open(server); try await more(model)
+    precondition(uids(model) == down(71...120) && !model.canLoadMore, "only deleted mail remains")
+    print("PASS: filtered and empty pages advance, then stop")
+
+    // UIDVALIDITY changed: replace everything, even though the numbers overlap.
+    server = IMAPServer(1...200); model = try await open(server)
+    try await more(model)
+    await server.rebuild(1...180, validity: 78)
+    try await more(model)
+    precondition(uids(model) == down(131...180) && model.messages.allSatisfy { $0.id.validity == 78 } && model.errorMessage == nil)
+    try await more(model)
+    precondition(uids(model) == down(81...180) && model.messages.allSatisfy { $0.id.validity == 78 })
+    print("PASS: UIDVALIDITY change reloads the whole list without mixing")
+
+    // A failed page keeps the list, does not auto-loop, and retries only itself.
+    server = IMAPServer(1...200); model = try await open(server)
+    await server.fail(1)
+    try await more(model)
+    precondition(uids(model) == down(151...200) && model.errorMessage != nil && !model.canLoadMore)
+    model.retryList()
+    try await settle { !model.isLoading }
+    precondition(uids(model) == down(101...200) && model.errorMessage == nil && model.canLoadMore)
+    listings = await server.listings
+    precondition(listings == 1, "retry repeats the failed page only")
+    await server.fail(1)
+    await model.refresh()
+    precondition(uids(model) == down(101...200) && model.errorMessage != nil)
+    model.retryList()
+    try await settle { !model.isLoading }
+    listings = await server.listings
+    precondition(listings == 3 && model.errorMessage == nil, "a failed refresh retries as a refresh")
+    print("PASS: failed page keeps the list and is retryable")
+
+    // Late older pages never land in another folder, a mutated list, or a logged-out session.
+    for action in 0..<4 {
+        session = "paging"
+        server = IMAPServer(1...200); model = try await open(server)
+        await server.hold(); model.reload(more: true)
+        try await settle { await server.gate != nil }
+        let late = await server.gate!
+        await server.takeGate()
+        switch action {
+        case 0:
+            model.chooseFolder("Sent")
+            try await settle { !model.isLoading }
+            precondition(model.messages.allSatisfy { $0.id.folder == "Sent" } && model.messages.count == 50)
+        case 1:
+            model.setFlagged(model.messages[0], flagged: true)
+            try await settle { model.pendingMutations.isEmpty }
+        case 2: model.reset()
+        default: session = "another account"
+        }
+        let before = model.messages
+        late.resume()
+        for _ in 0..<20 { await Task.yield() }
+        try await Task.sleep(for: .milliseconds(20))
+        precondition(model.messages == before, "late older page \(action)")
+        if action == 1 { precondition(model.messages[0].flagged && model.canLoadMore) }
+        model.reset()
+    }
+    print("PASS: late older pages ignored after folder switch, local change, logout and account change")
+
+    // The 1,000-message cap holds for loading and refreshing.
+    server = IMAPServer(1...1100); model = try await open(server)
+    while model.canLoadMore { try await more(model) }
+    precondition(uids(model) == down(101...1100))
+    let capped = await server.headers
+    precondition(capped == 1000)
+    await model.refresh()
+    precondition(uids(model) == down(101...1100) && !model.canLoadMore)
+    print("PASS: 1,000-message cap")
 }
 @main struct Checks {
     @MainActor static func main() async throws {
@@ -337,6 +589,7 @@ func summary(_ uid: UInt32, folder: String = "INBOX") -> MailSummary {
         let fileStore = MailLocalFiles(root: root)
         await fileStore.prepare()
         precondition(!FileManager.default.fileExists(atPath: orphan.path), "clean artifacts from previous process")
+        try await checkPaging(fileStore)
         let model = NativeMailViewModel(service: fixture, fileStore: fileStore, session: { session }, credentials: { (user, "synthetic-password") })
         model.prepare(account: user)
         try await settle { await fixture.inboxCalls == 1 }
@@ -964,7 +1217,8 @@ func summary(_ uid: UInt32, folder: String = "INBOX") -> MailSummary {
 with tempfile.TemporaryDirectory(prefix="niu-native-mail-check-") as directory:
     temp = Path(directory)
     source = temp / "Checks.swift"
-    source.write_text(checks + "\nextension NativeMailService {\n" + email_builders + "\n}\n")
+    source.write_text(checks + "\nextension NativeMailService {\n" + email_builders + "\n}\n"
+                      + "extension WireService {\n" + inbox_paging + "\n}\n")
     binary = temp / "checks"
     # Compile the project's existing checkout in isolation. Never resolve/download dependencies.
     explicit_soup = os.environ.get("NIU_SWIFTSOUP_SOURCE")
@@ -1026,6 +1280,14 @@ with tempfile.TemporaryDirectory(prefix="niu-native-mail-check-") as directory:
         contents = contents.replace("import SwiftCross\n", "import UniformTypeIdentifiers\n")
         destination.write_text(contents)
         mime_files.append(destination)
+    # The locked UID set implementation, without its NIO conversions.
+    identifiers = (mail_sources / "IMAP/Models/MessageIdentifierSet.swift").read_text()
+    identifiers = identifiers.split("// MARK: - NIO Conversion Extensions")[0].replace("import NIOIMAPCore\n", "")
+    identifiers = re.sub(r"    (?:internal func toNIO|public init\(nio)[^\n]*\n[^\n]*\n    }\n", "", identifiers)
+    assert "NIOIMAPCore" not in identifiers
+    destination = temp / "MessageIdentifierSet.swift"
+    destination.write_text(identifiers)
+    mime_files.append(destination)
     namespace = temp / "MIMENamespace.swift"
     namespace.write_text("enum EMLParser {}\n")
     mime_files.append(namespace)

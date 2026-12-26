@@ -48,7 +48,7 @@ final class NativeMailViewModel: ObservableObject {
     @Published private(set) var forwardAttachments: [MailAttachmentInfo] = []
 
     var accountAddress: String { account.contains("@") || account.isEmpty ? account : account + "@niu.edu.tw" }
-    var canLoadMore: Bool { !isLoading && errorMessage == nil && limit < min(total, 1000) }
+    var canLoadMore: Bool { !isLoading && errorMessage == nil && older != nil && messages.count < Self.maximumLoaded }
     var statusText: String {
         if isLoading { return "正在檢查郵件…" }
         if let errorMessage { return errorMessage }
@@ -86,7 +86,11 @@ final class NativeMailViewModel: ObservableObject {
     private var sendTask: Task<Void, Never>?
     private var importTask: Task<Void, Never>?
     private var files: [URL] = []
-    private var limit = 50
+    private static let pageSize = 50, maximumLoaded = 1000
+    /// How many of the newest messages a refresh requests, so it keeps the loaded range.
+    private var limit = pageSize
+    private var older: MailMessageKey?
+    private var loadMoreFailed = false
 
     init(service: any NativeMailServing = NativeMailService(),
          fileStore: MailLocalFiles = .shared,
@@ -127,7 +131,7 @@ final class NativeMailViewModel: ObservableObject {
         draft = MailDraft(); sendMessage = nil; sendLocked = false; isSending = false; isImporting = false
         sharedFile = nil
         for file in files { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        files = []; limit = 50
+        files = []; limit = Self.pageSize; older = nil
     }
 
     func activateList(owner: UUID) { listOwner = owner }
@@ -163,7 +167,7 @@ final class NativeMailViewModel: ObservableObject {
 
     func chooseFolder(_ name: String) {
         guard name != folder else { if !hasLoaded && !isLoading { reload() }; return }
-        folder = name; messages = []; total = 0; hasLoaded = false; limit = 50
+        folder = name; messages = []; total = 0; hasLoaded = false; limit = Self.pageSize; older = nil
         selected = nil; closeMessage(); reload()
     }
 
@@ -171,26 +175,45 @@ final class NativeMailViewModel: ObservableObject {
         guard pendingMutations.isEmpty, !more || canLoadMore else { return }
         listTask?.cancel(); inboxToken = UUID()
         let token = inboxToken, epoch = epoch, folder = folder, service = service
-        let requestedLimit = min(1000, more ? limit + 50 : max(50, limit))
-        errorMessage = nil
+        let requestedLimit = limit, cursor = more ? older : nil
+        let pageLimit = min(Self.pageSize, Self.maximumLoaded - messages.count)
+        errorMessage = nil; loadMoreFailed = false
         do {
             let credentials = try login()
             isLoading = true
             listTask = Task { [weak self] in
                 do {
+                    if let cursor {
+                        let page = try await service.older(credentials: credentials, than: cursor, limit: pageLimit)
+                        guard let self, self.current(epoch), self.inboxToken == token else { return }
+                        self.messages += page.messages; self.total = page.total; self.older = page.older
+                        self.limit = min(Self.maximumLoaded, max(self.limit, page.window))
+                        self.isLoading = false; self.listTask = nil
+                        return
+                    }
                     let snapshot = try await service.inbox(credentials: credentials, folder: folder, limit: requestedLimit)
                     guard let self, self.current(epoch), self.inboxToken == token else { return }
                     self.folders = snapshot.folders; self.messages = snapshot.messages; self.total = snapshot.total
-                    self.limit = requestedLimit; self.hasLoaded = true; self.lastUpdated = Date()
+                    self.older = snapshot.older; self.hasLoaded = true; self.lastUpdated = Date()
                     self.uncertainMutations = self.uncertainMutations.filter { $0.folder != folder }
                 } catch {
                     guard let self, self.current(epoch), self.inboxToken == token else { return }
-                    self.errorMessage = Self.message(error)
+                    if cursor != nil, case NativeMailError.changedMailbox = error {
+                        // Old UIDs mean nothing now; replace the whole list instead of appending.
+                        self.limit = Self.pageSize; self.reload(); return
+                    }
+                    self.errorMessage = Self.message(error); self.loadMoreFailed = cursor != nil
                 }
                 guard let self, self.current(epoch), self.inboxToken == token else { return }
                 self.isLoading = false; self.listTask = nil
             }
-        } catch { isLoading = false; errorMessage = Self.message(error) }
+        } catch { isLoading = false; errorMessage = Self.message(error); loadMoreFailed = more }
+    }
+
+    /// Repeats whichever list request failed, without refetching pages already loaded.
+    func retryList() {
+        guard pendingMutations.isEmpty else { return }
+        errorMessage = nil; reload(more: loadMoreFailed)
     }
 
     func refresh() async {

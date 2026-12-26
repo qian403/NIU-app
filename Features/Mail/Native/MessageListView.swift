@@ -15,7 +15,7 @@ struct MessageListView: View {
     var body: some View {
         List {
             if let error = model.errorMessage {
-                MailErrorView(message: error) { model.reload() }.listRowSeparator(.hidden)
+                MailErrorView(message: error) { model.retryList() }.listRowSeparator(.hidden)
             }
             if model.isLoading && model.messages.isEmpty {
                 ForEach(0..<7) { index in
