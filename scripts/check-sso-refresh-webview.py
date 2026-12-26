@@ -27,6 +27,14 @@ updates = (root / "Core/Services/AppUpdateChecker.swift").read_text().replace(
     'static let shared = AppUpdateChecker(session: .shared, defaults: .standard, bundleID: "", currentVersion: "")',
     1,
 )  # The SSO fixture must not make App Store requests or show unrelated alerts.
+# An empty catalog never has pending notes, so the release-notes sheet cannot cover the login.
+whats_new = (root / "Core/Services/WhatsNewStore.swift").read_text()
+shared_notes = "static let shared = WhatsNewStore()"
+assert whats_new.count(shared_notes) == 1
+whats_new = whats_new.replace(
+    shared_notes, 'static let shared = WhatsNewStore(defaults: .standard, currentVersion: "", catalog: [])')
+planner = (root / "Features/CoursePlanner/ViewModels/CoursePlannerViewModel.swift").read_text()
+inbox = planner[:planner.index("@MainActor\nfinal class CoursePlannerViewModel")]
 web = (root / "Features/Authentication/Services/SSOLoginWebView.swift").read_text()
 
 
@@ -41,8 +49,8 @@ def method_bounds(source, signature):
 
 
 start, end = method_bounds(web, "private func fetchAuthorizationInfo(token:")
-web = web[:start] + """private func fetchAuthorizationInfo(token: String) async -> StudentInfo? {
-    await Fixture.authorizationInfo()
+web = web[:start] + """private func fetchAuthorizationInfo(token: String) async -> (StudentInfo, exp: String?)? {
+    await Fixture.authorizationInfo(token: token)
 }""" + web[end:]
 web = web.replace("https://ccsys1.niu.edu.tw", "fixture://ccsys1.niu.edu.tw")
 web = web.replace("https://ccsys.niu.edu.tw", "fixture://ccsys.niu.edu.tw")
@@ -75,15 +83,20 @@ import Combine
     static var holdAuthorization = false
     static var rejectAuthorization = false
     static var holdFormEvaluation = false
-    static var authorizationGate: CheckedContinuation<StudentInfo?, Never>?
+    static var authorizationGate: CheckedContinuation<(StudentInfo, exp: String?)?, Never>?
+    static var savedToken: String?
+    static var savedExpiration: String?
+    static var authorizedToken: String?
     static var phase = "launch"
     static var info: StudentInfo { StudentInfo(name: "Synthetic Student", department: "Fixture", grade: "3") }
-    static func authorizationInfo() async -> StudentInfo? {
+    static var authorization: (StudentInfo, exp: String?) { (info, exp: "1893456000") }
+    static func authorizationInfo(token: String) async -> (StudentInfo, exp: String?)? {
         authorizationCalls += 1
+        authorizedToken = token
         if holdAuthorization {
             return await withCheckedContinuation { authorizationGate = $0 }
         }
-        return rejectAuthorization ? nil : info
+        return rejectAuthorization ? nil : authorization
     }
 }
 @MainActor final class LoginRepository {
@@ -95,7 +108,16 @@ import Combine
 @MainActor final class SSOTokenStore {
     static let shared = SSOTokenStore()
     var isLikelyValid = false
-    func save(token: String, exp: String?, account: String) { Fixture.tokenWrites += 1 }
+    // Always signed out for SSOTokenRenewer, so it can never build a renewal request.
+    let token: String? = nil
+    let account: String? = nil
+    let needsRenewal = false
+    func clear(ifMatching token: String) {}
+    func save(token: String, exp: String?, account: String) {
+        Fixture.tokenWrites += 1
+        Fixture.savedToken = token
+        Fixture.savedExpiration = exp
+    }
     static func jwtExpiration(_ token: String) -> String? { nil }
 }
 @MainActor final class MoodleSessionManager {
@@ -119,7 +141,10 @@ extension String { var nilIfEmpty: String? { isEmpty ? nil : self } }
     func applicationDidEnterBackground() {}
     func significantTimeChanged() {}
 }
-enum StorageKeys { static let authSessionID = "app.auth.sessionID" }
+enum StorageKeys {
+    static let authSessionID = "app.auth.sessionID"
+    static let loginTime = "app.user.loginTime"
+}
 struct HomeView: UIViewRepresentable {
     func makeUIView(context: Context) -> UIButton {
         let button = UIButton(type: .system)
@@ -159,10 +184,11 @@ struct LoginView: View { var body: some View { Text("Signed out") } }
 @MainActor final class FixturePortal: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let url = task.request.url!
-        precondition(url.scheme == "fixture" && url.host == "ccsys1.niu.edu.tw" && url.path == "/SSO/login")
+        precondition(url.scheme == "fixture" && url.host == "ccsys1.niu.edu.tw"
+                     && ["/SSO/login", "/SSO/dashboard"].contains(url.path))
         let mode = Fixture.mode == .rejection ? "rejection" : "hold"
         let disabled = Fixture.mode == .challenge ? "disabled" : ""
-        let html = """
+        let html = url.path == "/SSO/dashboard" ? "<html><body>Dashboard</body></html>" : """
         <html><meta name="viewport" content="width=device-width"><body>
         <form class="login-form">
         <input id="username"><input id="password" type="password">
@@ -199,6 +225,19 @@ struct CheckFailure: Error { let reason: String }
         }
         try await Task.sleep(for: .milliseconds(80))
     }
+    /// The first WebKit launch on a cold simulator can outlast the short fixture timeouts,
+    /// so start its processes before any timed check.
+    @MainActor func warmUpWebKit() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let browser = WKWebView(frame: .zero, configuration: configuration)
+        browser.loadHTMLString("<html><body id='warm'></body></html>", baseURL: nil)
+        let deadline = ContinuousClock.now + .seconds(60)
+        while (try? await browser.evaluateJavaScript("document.body.id === 'warm'")) as? Bool != true {
+            if ContinuousClock.now > deadline { throw CheckFailure(reason: "WebKit did not start") }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
     @MainActor func pageReady() async throws -> FixtureBrowser {
         try await waitFor { Fixture.latestBrowser != nil }
         let browser = Fixture.latestBrowser!
@@ -228,6 +267,7 @@ struct CheckFailure: Error { let reason: String }
         var result: [String: String]
         do {
             try await waitFor { UIApplication.shared.applicationState == .active && Fixture.mainButton?.window != nil }
+            try await warmUpWebKit()
             Fixture.phase = "silent login"
             let silent = Task { await service.requestRefresh(force: true) }
             let browser = try await pageReady()
@@ -237,8 +277,27 @@ struct CheckFailure: Error { let reason: String }
             let silentResult = await silent.value
             try require(silentResult && Fixture.tokenWrites == 1 && Fixture.profileWrites == 1,
                         "Background login did not finish")
+            try require(Fixture.savedExpiration == "2030-01-01T00:00:00Z", "The API expiry was not saved with the token")
             try require(MoodleSessionManager.shared.refreshCount == 1,
                         "Successful SSO refresh must request the EUNI entry once")
+            try await reset()
+
+            Fixture.phase = "session cookie login"
+            Fixture.mode = .hold
+            let cookieLogin = Task { await service.requestRefresh() }
+            let cookieBrowser = try await pageReady()
+            let callsBeforeCookie = Fixture.authorizationCalls
+            let cookie = HTTPCookie(properties: [
+                .name: "niu_sso_at", .value: "synthetic-cookie", .domain: "ccsys1.niu.edu.tw", .path: "/",
+                HTTPCookiePropertyKey("HttpOnly"): "TRUE"])!
+            await cookieBrowser.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+            try await Task.sleep(for: .milliseconds(1200))
+            try require(service.isRefreshing && Fixture.authorizationCalls == callsBeforeCookie,
+                        "A leftover cookie was accepted while still on the login page")
+            _ = try await cookieBrowser.evaluateJavaScript("location.href = '/SSO/dashboard'; true")
+            let cookieResult = await cookieLogin.value
+            try require(cookieResult && Fixture.authorizedToken == "synthetic-cookie"
+                        && Fixture.savedToken == "synthetic-cookie", "The portal session cookie did not complete login")
             try await reset()
 
             Fixture.phase = "challenge fallback"
@@ -350,7 +409,7 @@ struct CheckFailure: Error { let reason: String }
             try await waitFor { Fixture.authorizationGate != nil }
             service.cancelRefresh()
             // Complete before SwiftUI gets a chance to dismantle the old WebView.
-            Fixture.authorizationGate?.resume(returning: Fixture.info)
+            Fixture.authorizationGate?.resume(returning: Fixture.authorization)
             Fixture.authorizationGate = nil
             let cancelled = await pending.value
             try await waitFor { pendingBrowser.navigationDelegate == nil }
@@ -370,7 +429,7 @@ struct CheckFailure: Error { let reason: String }
             try require(!logoutResult && !service.isRefreshing && !service.showRefreshWebView && service.refreshPassword.isEmpty,
                         "Logout left a refresh page or credentials active")
             result = ["status": "passed", "checks":
-                "background touch availability, silent success, same-WebView challenge reveal, resume after verification, queued-script handoff, manual edits/no auto-submit, rejection/reload recovery, rejected-token recovery, cancellation before dismantle, logout cleanup"]
+                "background touch availability, silent success, session-cookie login, same-WebView challenge reveal, resume after verification, queued-script handoff, manual edits/no auto-submit, rejection/reload recovery, rejected-token recovery, cancellation before dismantle, logout cleanup"]
         } catch {
             service.disableAutoRefresh()
             result = ["status": "failed", "reason": String(describing: error)]
@@ -388,13 +447,16 @@ with tempfile.TemporaryDirectory(prefix="niu-sso-refresh-webview-") as directory
     app.mkdir()
     files = []
     for name, contents in [("SSOSessionService.swift", service), ("RootView.swift", screen),
-                           ("AppUpdateChecker.swift", updates),
+                           ("AppUpdateChecker.swift", updates), ("WhatsNewStore.swift", whats_new),
+                           ("CoursePlannerInbox.swift", inbox),
                            ("SSOLoginWebView.swift", web), ("Checks.swift", source)]:
         path = folder / name
         path.write_text(contents)
         files.append(path)
     files += [root / "NIU-LiveActivities/CampusNavigation.swift", root / "Shared/Theme/Theme.swift",
-              root / "Core/Services/SchoolServerTrust.swift", root / "NIU-LiveActivities/DeviceUserAgent.swift"]
+              root / "Core/Services/SchoolServerTrust.swift", root / "NIU-LiveActivities/DeviceUserAgent.swift",
+              root / "Core/Services/SSOTokenRenewer.swift", root / "Features/Home/Views/WhatsNewView.swift",
+              root / "Features/CoursePlanner/Models/CoursePlannerModels.swift"]
     (app / "Info.plist").write_bytes(plistlib.dumps(dict(
         CFBundleIdentifier=bundle, CFBundleName="SSORefreshChecks", CFBundleExecutable="SSORefreshChecks",
         CFBundlePackageType="APPL", CFBundleVersion="1", CFBundleShortVersionString="1.0",
@@ -412,11 +474,11 @@ with tempfile.TemporaryDirectory(prefix="niu-sso-refresh-webview-") as directory
     output.unlink(missing_ok=True)
     subprocess.run(["xcrun", "simctl", "launch", args.device, bundle], check=True)
     try:
-        deadline = time.monotonic() + 55
+        deadline = time.monotonic() + 120
         while not output.exists() and time.monotonic() < deadline:
             time.sleep(0.25)
         if not output.exists():
-            raise RuntimeError("No SSO simulator result within 55 seconds")
+            raise RuntimeError("No SSO simulator result within 120 seconds")
         result = json.loads(output.read_text())
         if result["status"] != "passed":
             raise RuntimeError(result)

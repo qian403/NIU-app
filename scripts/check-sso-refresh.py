@@ -10,6 +10,7 @@ view = (root / "Features/Authentication/Services/SSOLoginWebView.swift").read_te
 result_types = view[view.index("public struct StudentInfo"):view.index("private func sso_percentEncodeForm")]
 moodle_source = (root / "Features/Moodle/Services/MoodleSessionManager.swift").read_text()
 moodle_manager = moodle_source[moodle_source.index("@MainActor\nfinal class MoodleSessionManager"):moodle_source.index("// MARK: - Coordinator")]
+user_agent = root / "NIU-LiveActivities/DeviceUserAgent.swift"
 
 fixture = r'''
 import Foundation
@@ -209,6 +210,6 @@ with tempfile.TemporaryDirectory(prefix="niu-sso-refresh-") as directory:
     checks.write_text(service + result_types + moodle_manager + fixture)
     binary = folder / "checks"
     subprocess.run(["xcrun", "swiftc", "-D", "DEBUG", "-swift-version", "5", "-parse-as-library",
-                    "-module-cache-path", str(folder / "ModuleCache"), str(checks), "-o", str(binary)],
+                    "-module-cache-path", str(folder / "ModuleCache"), str(checks), str(user_agent), "-o", str(binary)],
                    check=True)
     subprocess.run([str(binary)], check=True, timeout=15)

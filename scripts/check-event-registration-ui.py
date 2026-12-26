@@ -153,7 +153,8 @@ with tempfile.TemporaryDirectory(prefix="niu-event-ui-") as directory:
              *sorted((feature / "Batch").glob("*.swift")),
              *sorted((feature / "ViewModels").glob("*.swift")),
              *[f for f in sorted((feature / "Views").glob("*.swift")) if f.name != "EventRegistrationView.swift"],
-             view, root / "Shared/Theme/Theme.swift"]
+             view, root / "Shared/Theme/Theme.swift", root / "Core/Services/SchoolServerTrust.swift",
+             root / "NIU-LiveActivities/DeviceUserAgent.swift"]
     run("xcrun", "--sdk", "iphonesimulator", "swiftc", "-swift-version", "5", "-sdk", sdk,
         "-target", "arm64-apple-ios26.0-simulator", "-parse-as-library", "-default-isolation", "MainActor",
         "-module-cache-path", str(folder / "ModuleCache"), *map(str, files), str(source),
