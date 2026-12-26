@@ -1,6 +1,6 @@
 # App／Widget 行事曆接入
 
-新版讀取目前 NIU-app 的 `calendar-data/index.json`，App、Widget 與行事曆提醒共用 `NIU-LiveActivities/AcademicCalendarStore.swift`。舊 Firebase／tools.chien.dev 路徑及無年度識別的 `academicCalendar.shared.cachedData` 不再被讀取。舊版快取不會被當成新年度資料。
+新版讀取 [NIU-Life/data](https://github.com/NIU-Life/data) 發布的 `https://api.niu-life.app/v1/calendar/index.json`，連不上時改讀一次本 repo 的 `calendar-data/` 鏡像（離線與取消不重試）。App、Widget 與行事曆提醒共用 `NIU-LiveActivities/AcademicCalendarStore.swift`。舊 Firebase／tools.chien.dev 路徑及無年度識別的 `academicCalendar.shared.cachedData` 不再被讀取。舊版快取不會被當成新年度資料。
 
 ## 日期與換年
 
@@ -43,12 +43,14 @@ App Group 的 `AcademicCalendar-v1` 存放公開日程（不含個資），若 A
 
 ## 維護
 
-單純修訂日程或新增學年度：按照 `calendar-data/README.md` 更新與發布。現有新版 App／Widget 將由索引發現新年度，不必為每次換年重新上架。
+單純修訂日程或新增學年度：在 [NIU-Life/data](https://github.com/NIU-Life/data) 更新與發布，再同步本 repo 的鏡像給舊版 App。現有新版 App／Widget 將由索引發現新年度，不必為每次換年重新上架。
 
-App 發行前若要更新內建的離線快照：
+App 發行前更新鏡像、內建的離線快照與校園地圖：
 
 ```sh
-python3 scripts/sync-calendar-bundle.py
+git clone https://github.com/NIU-Life/data ../niu-life-data
+python3 scripts/sync-calendar-bundle.py ../niu-life-data
+python3 scripts/sync-campus-map.py ../niu-life-data
 python3 scripts/check-calendar-client.py
 python3 scripts/check-widgets.py
 ```

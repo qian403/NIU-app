@@ -1,4 +1,6 @@
-# 宜蘭大學完整學年度行事曆
+# 宜蘭大學完整學年度行事曆（鏡像）
+
+正本在 [NIU-Life/data](https://github.com/NIU-Life/data) 的 `calendar/`，新版 App 讀 `https://api.niu-life.app/v1/calendar/`。這裡的 `index.json` 與 `years/` 供舊版 App 及備援讀取，**不要直接修改**；正本更新後執行 `python3 scripts/sync-calendar-bundle.py <NIU-Life/data 目錄>` 複製過來並推送，舊版 App 才會收到更新。以下維護流程適用於正本，路徑對應為 `calendar/`。
 
 公開校務日程的結構化資料，供 NIU-Life App、Widget 及未來 ICS 訂閱共用。這是非官方整理；各業務主管單位的後續公告仍可能調整日期。本目錄只保存公開年度行事曆，不保存帳號、個人課表或使用者資料。
 

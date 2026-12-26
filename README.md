@@ -132,7 +132,7 @@ Features/               各功能的 View、ViewModel、Model 與服務
 Shared/                 共用 UI 元件、Theme、導覽與擴充
 NIU-LiveActivities/     Widget Extension、即時動態與 App 共用資料邏輯
 Resources/              圖像資源、內建行事曆、隱私宣告與系統設定
-calendar-data/          公開行事曆資料、來源與維護工具
+calendar-data/          公開行事曆資料的鏡像（正本在 NIU-Life/data）與驗證工具
 app-content/            公開的特別感謝名單與維護說明
 docs/                   隱私、支援與功能設計文件
 scripts/                離線回歸與發行前檢查
@@ -180,7 +180,7 @@ python3 -m unittest discover -s calendar-data/tests -v
 python3 calendar-data/scripts/build_review.py --check
 ```
 
-資料使用 Gregorian 與 `Asia/Taipei`，學年度於 8 月 1 日切換。修訂時需保留穩定事件 ID、校方原文與來源，並更新年度 `revision`、索引及 SHA-256。完整流程見[資料契約與維護說明](calendar-data/README.md)及 [App／Widget 接入規則](docs/calendar-client.md)。單純發布行事曆資料不需增加 App 版本或重新上傳 App。
+行事曆、選課與校園地圖的正本在 [NIU-Life/data](https://github.com/NIU-Life/data)，與 Android 及網站共用；`calendar-data/` 是鏡像，修訂請改正本。資料使用 Gregorian 與 `Asia/Taipei`，學年度於 8 月 1 日切換。修訂時需保留穩定事件 ID、校方原文與來源，並更新年度 `revision`、索引及 SHA-256。完整流程見[資料契約與維護說明](calendar-data/README.md)及 [App／Widget 接入規則](docs/calendar-client.md)。單純發布行事曆資料不需增加 App 版本或重新上傳 App。
 
 ## 問題回報與參與
 

@@ -158,7 +158,7 @@ func expectInvalid(_ object: [String: Any], expectedTerm: String? = "1152", _ la
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("niu-planner-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let cache = CoursePlannerCache(fileURL: folder.appendingPathComponent("latest.json"))
-        let indexURL = CoursePlannerSource.indexURL.absoluteString
+        let indexURL = CoursePlannerSource.baseURL.absoluteString + "index.json"
         let termURL = CoursePlannerSource.baseURL.absoluteString + "terms/1152.json"
         let index = json(["schemaVersion": 1, "terms": [["term": "1152", "path": "terms/1152.json", "courses": 4]]])
         let good = json(catalogObject())
@@ -192,6 +192,25 @@ func expectInvalid(_ object: [String: Any], expectedTerm: String? = "1152", _ la
             _ = try await repo([indexURL: .failure(URLError(.cancelled))]).fetchLatest()
             fatalError("cancel should throw")
         } catch is CancellationError {
+        }
+        // The mirror is read only when the primary address cannot be reached, and never replaces newer data.
+        let mirrorIndex = CoursePlannerSource.legacyBaseURL.absoluteString + "index.json"
+        let mirrorTerm = CoursePlannerSource.legacyBaseURL.absoluteString + "terms/1152.json"
+        var stamped = catalogObject()
+        stamped["generatedAt"] = "2026-12-20T00:00:00+00:00"
+        let older = json(stamped)
+        stamped["generatedAt"] = "2026-12-22T00:00:00+00:00"
+        let newer = json(stamped)
+        func mirrored(_ body: Data, _ primary: Result<(Data, Int), URLError>) -> [String: Result<(Data, Int), URLError>] {
+            [indexURL: primary, mirrorIndex: .success((index, 200)), mirrorTerm: .success((body, 200))]
+        }
+        await expectFailure(mirrored(older, .failure(URLError(.timedOut))), { $0 == .timedOut }, "older mirror")
+        await expectFailure(mirrored(newer, .failure(URLError(.notConnectedToInternet))), { $0 == .offline }, "offline skips the mirror")
+        await expectFailure(mirrored(newer, .success((Data("<html>".utf8), 200))), { if case .invalid = $0 { true } else { false } }, "invalid primary skips the mirror")
+        for primary in [Result<(Data, Int), URLError>.failure(URLError(.cannotFindHost)), .success((Data(), 503))] {
+            try cache.write(good)
+            _ = try await repo(mirrored(newer, primary)).fetchLatest()
+            precondition(cache.read()?.data == newer, "mirror replaces the unreachable primary")
         }
         let survived = await repo([:]).cached()
         precondition(survived?.catalog.term == "1152", "offline copy survives failed refreshes")
@@ -418,8 +437,9 @@ with tempfile.TemporaryDirectory(prefix="niu-course-planner-") as directory:
 # 靜態檢查：資料來源集中、入口、連結處理、fixture 與無障礙。
 models = (BASE / "Models/CoursePlannerModels.swift").read_text()
 feature_sources = "\n".join(p.read_text() for p in BASE.rglob("*.swift"))
-assert feature_sources.count("raw.githubusercontent.com") == 1, "the data source lives in one constant"
-assert "static let baseURL = URL(string: \"https://raw.githubusercontent.com/windlessme/niu-app-android/main/course-data/\")!" in models
+assert feature_sources.count("raw.githubusercontent.com") == 1, "the mirror lives in one constant"
+assert feature_sources.count("api.niu-life.app") == 1, "the data source lives in one constant"
+assert "static let baseURL = URL(string: \"https://api.niu-life.app/v1/courses/\")!" in models
 for forbidden in ["StorageKeys.username", "StorageKeys.password", "Keychain", "authSessionID", "print("]:
     assert forbidden not in feature_sources, forbidden
 home = (ROOT / "Features/Home/Views/HomeView.swift").read_text()

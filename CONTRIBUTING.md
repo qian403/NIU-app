@@ -55,7 +55,7 @@ git diff --cached
 
 ## 校曆與公開內容
 
-校曆修訂請遵守 [calendar-data 維護流程](calendar-data/README.md)，保留校方原文、穩定事件 ID、來源網址與頁碼，並更新年度 revision、索引及 SHA-256。App 接入方式見 [calendar-client.md](docs/calendar-client.md)。
+校曆的正本在 [NIU-Life/data](https://github.com/NIU-Life/data)，修訂請送到該處；`calendar-data/` 是鏡像。請遵守[維護流程](calendar-data/README.md)，保留校方原文、穩定事件 ID、來源網址與頁碼，並更新年度 revision、索引及 SHA-256。App 接入方式見 [calendar-client.md](docs/calendar-client.md)。
 
 App 內特別感謝名單等公開內容，請依 [app-content 維護說明](app-content/README.md) 更新。
 

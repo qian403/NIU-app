@@ -289,14 +289,11 @@ nonisolated struct CoursePlannerRepository: CoursePlannerRepositoryProtocol {
         return CoursePlannerSnapshot(catalog: catalog, savedAt: stored.savedAt)
     }
 
-    /// 讀 index.json 找最新學期，再讀該學期檔；驗證成功才寫入快取。
+    /// 正本連不上時改讀一次鏡像；兩邊都失敗就回報正本的錯誤。
     @concurrent
     func fetchLatest() async throws -> CoursePlannerSnapshot {
         do {
-            let entry = try CoursePlannerDecoder.latestTerm(fromIndex: try await get(CoursePlannerSource.indexURL))
-            guard let url = CoursePlannerSource.termURL(path: entry.path) else { throw CoursePlannerDataError.invalid("path") }
-            let data = try await get(url)
-            let catalog = try CoursePlannerDecoder.catalog(from: data, expectedTerm: entry.term)
+            let (data, catalog) = try await download()
             try Task.checkCancellation()
             // 寫不進快取只影響離線時能不能看，不影響這次顯示。
             try? cache.write(data)
@@ -308,6 +305,39 @@ nonisolated struct CoursePlannerRepository: CoursePlannerRepositoryProtocol {
         } catch {
             throw CoursePlannerDataError.from(error)
         }
+    }
+
+    private func download() async throws -> (Data, CourseCatalog) {
+        do {
+            return try await download(from: CoursePlannerSource.baseURL)
+        } catch {
+            try Task.checkCancellation()
+            guard (error as? URLError)?.code != .cancelled else { throw error }
+            switch CoursePlannerDataError.from(error) {
+            case .timedOut, .http, .network: break
+            case .offline, .invalid: throw error
+            }
+            guard let mirror = try? await download(from: CoursePlannerSource.legacyBaseURL) else {
+                try Task.checkCancellation()
+                throw error
+            }
+            // 鏡像可能較慢更新，不能蓋掉裝置上較新的資料。
+            if let saved = await cached()?.catalog, Self.isNewer(saved, than: mirror.1) { throw error }
+            return mirror
+        }
+    }
+
+    private static func isNewer(_ lhs: CourseCatalog, than rhs: CourseCatalog) -> Bool {
+        if lhs.term != rhs.term { return lhs.term > rhs.term }
+        return (lhs.generatedAt ?? .distantPast) > (rhs.generatedAt ?? .distantPast)
+    }
+
+    /// 讀 index.json 找最新學期，再讀同一來源的學期檔。
+    private func download(from base: URL) async throws -> (Data, CourseCatalog) {
+        let entry = try CoursePlannerDecoder.latestTerm(fromIndex: try await get(base.appendingPathComponent("index.json")))
+        guard let url = CoursePlannerSource.termURL(path: entry.path, base: base) else { throw CoursePlannerDataError.invalid("path") }
+        let data = try await get(url)
+        return (data, try CoursePlannerDecoder.catalog(from: data, expectedTerm: entry.term))
     }
 
     private func get(_ url: URL) async throws -> Data {

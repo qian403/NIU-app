@@ -1,26 +1,26 @@
 import Foundation
 
 // 選課試排：下學期每門課的時間、教室與學分，排出不衝堂的課表。
-// 資料格式見 Android 專案的 course-data/README.md；規則改動時 iOS、Android 與網頁版要一起改。
+// 資料格式見 NIU-Life/data 的 courses/README.md；規則改動時 iOS、Android 與網頁版要一起改。
 
 /// 選課試排的課程資料來源。
 ///
-/// 目前直接讀 Android 專案公開在 GitHub 的 `course-data/`（Android 與網頁版讀同一份）。
-/// 這是暫時的做法，之後改為自行維護時只要改 `baseURL`，其他程式都從這裡組網址。
+/// 正本在 NIU-Life/data 的 `courses/`，Android 與網頁版讀同一份；其他程式都從這裡組網址。
 nonisolated enum CoursePlannerSource {
-    static let baseURL = URL(string: "https://raw.githubusercontent.com/windlessme/niu-app-android/main/course-data/")!
-    static var indexURL: URL { baseURL.appendingPathComponent("index.json") }
+    static let baseURL = URL(string: "https://api.niu-life.app/v1/courses/")!
+    /// 舊版 App 讀的鏡像；只在 `baseURL` 連不上時使用。
+    static let legacyBaseURL = URL(string: "https://raw.githubusercontent.com/windlessme/niu-app-android/main/course-data/")!
     /// 只接受這個版本的資料格式；格式改了要先更新 App。
     static let schemaVersion = 1
 
-    /// index.json 內的學期檔路徑只能是 `baseURL` 底下的相對路徑。
-    static func termURL(path: String) -> URL? {
+    /// index.json 內的學期檔路徑只能是 `base` 底下的相對路徑。
+    static func termURL(path: String, base: URL = baseURL) -> URL? {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_.-")
         guard !path.isEmpty, path.count <= 128, !path.hasPrefix("/"), !path.contains(".."), !path.contains("//"),
               path.hasSuffix(".json"), path.unicodeScalars.allSatisfy(allowed.contains),
-              let url = URL(string: path, relativeTo: baseURL)?.absoluteURL,
-              url.scheme == baseURL.scheme, url.host == baseURL.host,
-              url.path.hasPrefix(baseURL.path) else { return nil }
+              let url = URL(string: path, relativeTo: base)?.absoluteURL,
+              url.scheme == base.scheme, url.host == base.host,
+              url.path.hasPrefix(base.path) else { return nil }
         return url
     }
 }

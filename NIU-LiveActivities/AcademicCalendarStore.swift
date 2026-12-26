@@ -222,7 +222,10 @@ nonisolated struct CampusCalendarResult: Sendable {
 /// Shared source, validation and per-year cache for app and extension. No student data.
 actor AcademicCalendarStore {
     static let shared = AcademicCalendarStore()
-    static let baseURL = URL(string: "https://raw.githubusercontent.com/qian403/NIU-app/main/calendar-data/")!
+    /// 正本在 NIU-Life/data 的 `calendar/`，Android 與網站讀同一份。
+    static let baseURL = URL(string: "https://api.niu-life.app/v1/calendar/")!
+    /// 舊版 App 讀的鏡像；只在 `baseURL` 連不上時使用。內容過舊時由 revision／SHA-256 檢查擋下。
+    static let legacyBaseURL = URL(string: "https://raw.githubusercontent.com/qian403/NIU-app/main/calendar-data/")!
     typealias Fetch = @Sendable (URL) async throws -> Data
 
     private struct StoredIndex: Codable { let data: Data; let checkedAt: Date }
@@ -237,11 +240,27 @@ actor AcademicCalendarStore {
     private let refreshInterval: TimeInterval = 6 * 60 * 60
 
     init(directory: URL? = nil, bundleDirectory: URL? = Bundle.main.resourceURL?.appendingPathComponent("AcademicCalendar"),
-         fetch: @escaping Fetch = { try await AcademicCalendarStore.fetchURL($0) }) {
+         fetch: @escaping Fetch = { try await AcademicCalendarStore.fetchWithFallback($0) { try await fetchURL($0) } }) {
         self.directory = directory ?? (FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.dev.chien.niuapp") ??
             FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first)?.appendingPathComponent("AcademicCalendar-v1")
         self.bundleDirectory = bundleDirectory
         self.fetch = fetch
+    }
+
+    /// 正本失敗時改讀一次鏡像；兩邊都失敗就回報正本的錯誤。取消與離線不重試。
+    nonisolated static func fetchWithFallback(_ url: URL, using fetch: Fetch) async throws -> Data {
+        do { return try await fetch(url) } catch {
+            try Task.checkCancellation()
+            let code = (error as? URLError)?.code
+            guard code != .cancelled, code != .notConnectedToInternet,
+                  url.absoluteString.hasPrefix(baseURL.absoluteString) else { throw error }
+            let path = String(url.absoluteString.dropFirst(baseURL.absoluteString.count))
+            guard let data = try? await fetch(legacyBaseURL.appendingPathComponent(path)) else {
+                try Task.checkCancellation()
+                throw error
+            }
+            return data
+        }
     }
 
     nonisolated private static func fetchURL(_ url: URL) async throws -> Data {

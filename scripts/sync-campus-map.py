@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Copy the campus map shared by the Android app into the iOS bundle.
+"""Copy the shared campus map into the iOS bundle.
 
-The data is generated in windlessme/niu-app-android (mobile/tool/campus_map);
-its app-content/campus-map is the copy meant for iOS. Edit the generators
-there, never these JSON files.
+The data is generated in https://github.com/NIU-Life/data (campus-map/).
+Edit the generators there, never these JSON files.
 
-    python3 scripts/sync-campus-map.py ../niu-app-android          # copy
-    python3 scripts/sync-campus-map.py ../niu-app-android --check  # compare only
+    git clone https://github.com/NIU-Life/data ../niu-life-data
+    python3 scripts/sync-campus-map.py ../niu-life-data          # copy
+    python3 scripts/sync-campus-map.py ../niu-life-data --check  # compare only
 """
 from pathlib import Path
 import filecmp
+import hashlib
 import json
 import shutil
 import sys
@@ -58,20 +59,22 @@ def main() -> int:
     if len(args) != 1:
         print(__doc__)
         return 2
-    android = Path(args[0]).resolve()
-    shared = android / 'app-content/campus-map'
-    bundled = android / 'mobile/assets/campus_map'
+    shared = Path(args[0]).resolve() / 'campus-map'
+    index = {b['path']: b['sha256'] for b in json.loads((shared / 'index.json').read_text())['buildings']}
+    if set(index) != set(FILES):
+        print(f'index.json and FILES list different maps: {sorted(set(index) ^ set(FILES))}')
+        return 1
     for name in FILES:
-        if not filecmp.cmp(shared / name, bundled / name, shallow=False):
-            print(f'{name}: app-content and mobile/assets differ in the Android repo')
+        if hashlib.sha256((shared / name).read_bytes()).hexdigest() != index[name]:
+            print(f'{name}: SHA-256 differs from index.json')
             return 1
     validate(shared)
 
     stale = [n for n in FILES if not (output / n).exists() or not filecmp.cmp(shared / n, output / n, shallow=False)]
     if '--check' in sys.argv:
         for name in stale:
-            print(f'{name}: differs from Android')
-        print('Campus map matches Android' if not stale else 'Run without --check to update')
+            print(f'{name}: differs from NIU-Life/data')
+        print('Campus map matches NIU-Life/data' if not stale else 'Run without --check to update')
         return 1 if stale else 0
 
     output.mkdir(parents=True, exist_ok=True)

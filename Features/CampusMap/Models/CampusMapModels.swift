@@ -1,8 +1,8 @@
 import CoreGraphics
 import Foundation
 
-// 校園地圖資料與 Android 版共用：來源是 windlessme/niu-app-android 的
-// app-content/campus-map，以 scripts/sync-campus-map.py 複製到 Resources/CampusMap。
+// 校園地圖資料與 Android 版共用：來源是 NIU-Life/data 的
+// campus-map/，以 scripts/sync-campus-map.py 複製到 Resources/CampusMap。
 // 座標單位為公尺，x 向東、y 向南。
 
 // MARK: - Floor plans

@@ -243,6 +243,27 @@ actor DocumentRaceServer {
         let doc114 = try CampusCalendarDocument.decode(d114, entry: index.calendars.first { $0.academicYear == 114 }!)
         checkIndex([doc114, doc])
         let server = FixtureServer(index: indexData, documents: ["114.json": d114, "115.json": d115])
+        // The mirror is read once, only for our own address, and not when offline or cancelled.
+        let primary = AcademicCalendarStore.baseURL.appendingPathComponent("years/115.json")
+        let mirror = AcademicCalendarStore.legacyBaseURL.appendingPathComponent("years/115.json")
+        let viaMirror = try await AcademicCalendarStore.fetchWithFallback(primary) {
+            guard $0 == mirror else { throw URLError(.timedOut) }
+            return Data("mirror".utf8)
+        }
+        precondition(viaMirror == Data("mirror".utf8))
+        for code in [URLError.Code.notConnectedToInternet, .cancelled] {
+            do {
+                _ = try await AcademicCalendarStore.fetchWithFallback(primary) {
+                    precondition($0 == primary, "no mirror request")
+                    throw URLError(code)
+                }
+                fatalError("should fail")
+            } catch { precondition((error as? URLError)?.code == code) }
+        }
+        do {
+            _ = try await AcademicCalendarStore.fetchWithFallback(primary) { throw URLError($0 == primary ? .timedOut : .badURL) }
+            fatalError("should fail")
+        } catch { precondition((error as? URLError)?.code == .timedOut, "the primary error is reported") }
         let store = AcademicCalendarStore(directory: temp, bundleDirectory: bundle, fetch: { try await server.fetch($0) })
         let sep = instant("2026-09-19T04:00:00Z")
         let aug = instant("2027-07-31T16:00:00Z")
