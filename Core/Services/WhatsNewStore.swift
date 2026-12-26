@@ -19,7 +19,7 @@ struct ReleaseNotes: Identifiable, Equatable {
     static let catalog: [ReleaseNotes] = [
         ReleaseNotes(version: "1.11.0", items: [
             Item(icon: "house.fill", title: "首頁改版",
-                 detail: "常用功能固定在最上方，下面直接看到今日課程和最近待繳的作業；其他功能依類別分組。"),
+                 detail: "常用功能固定在最上方，下面直接看到今日課程和最近待繳的作業。原有功能都還在，「小工具」裡的功能也移到首頁分類中，往下滑就找得到。"),
             Item(icon: "calendar", title: "行事曆改版",
                  detail: "打開就停在今天，滑動清單時上方的月曆會跟著移動，可以一路看完整個學年度。"),
             Item(icon: "checkmark.shield.fill", title: "交作業更安心",
