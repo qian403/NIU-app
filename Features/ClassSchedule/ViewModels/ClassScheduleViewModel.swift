@@ -233,15 +233,19 @@ final class ClassScheduleViewModel: ObservableObject {
             sessionRefreshTask?.cancel()
             sessionRefreshTask = Task { [weak self] in
                 guard !Task.isCancelled else { return }
-                let refreshed = await SSOSessionService.shared.requestRefresh()
-                // A recent login is reused without suspending. Let SwiftUI remove the finished
-                // WebView first, or the retry would keep that one and never load.
+                // The school just rejected this session, so a recent login must not be reused.
+                let refreshed = await SSOSessionService.shared.requestRefresh(force: true)
+                // Let SwiftUI remove the finished WebView first, or the retry would keep
+                // that one and never load.
                 try? await Task.sleep(for: .milliseconds(100))
                 guard !Task.isCancelled, let self,
                       generation == self.loadGeneration else { return }
-                guard refreshed,
-                      loadingSessionID == UserDefaults.standard.string(forKey: StorageKeys.authSessionID) else {
+                guard loadingSessionID == UserDefaults.standard.string(forKey: StorageKeys.authSessionID) else {
                     self.fail("登入工作階段已過期，請重新登入")
+                    return
+                }
+                guard refreshed else {
+                    self.fail(SSOSessionService.shared.lastFailureMessage ?? "登入工作階段已過期，請重新登入")
                     return
                 }
                 // Shared cookie store is now refreshed – retry the schedule fetch

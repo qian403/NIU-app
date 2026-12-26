@@ -42,11 +42,14 @@ actor AcademicCalendarStore {
 @MainActor final class SSOSessionService {
     static let shared = SSOSessionService()
     var requests = 0
-    var reusesRecentLogin = false
+    var unforced = 0
+    var completesImmediately = false
+    var lastFailureMessage: String?
     var pending: CheckedContinuation<Bool, Never>?
     func requestRefresh(force: Bool = false) async -> Bool {
         requests += 1
-        if reusesRecentLogin { return true }
+        if !force { unforced += 1 }
+        if completesImmediately { return true }
         return await withCheckedContinuation { pending = $0 }
     }
     func complete(_ success: Bool) { pending?.resume(returning: success); pending = nil }
@@ -148,15 +151,26 @@ let timeoutMessage = "課表更新逾時，請稍後再試"
         try await waitUntil("the timeout restarts after re-login") { expired.loadState == .error(timeoutMessage) }
 
         let twice = model(2_000)
-        service.reusesRecentLogin = true
+        service.completesImmediately = true
         twice.loadSchedule()
         twice.handleWebResult(.sessionExpired, generation: twice.loadGeneration)
         await Task.yield()
         require(!twice.showWebView, "the finished WebView must be removed before the retry")
-        try await waitUntil("a reused login retries") { twice.showWebView }
+        try await waitUntil("an immediate re-login retries") { twice.showWebView }
         twice.handleWebResult(.sessionExpired, generation: twice.loadGeneration)
         require(twice.loadState == .error("登入工作階段已過期，請重新登入") && service.requests == 2, "re-login happens once per load")
-        service.reusesRecentLogin = false
+        service.completesImmediately = false
+
+        // The reason for a failed re-login is shown, and the load ends.
+        let rejected = model()
+        rejected.loadSchedule()
+        rejected.handleWebResult(.sessionExpired, generation: rejected.loadGeneration)
+        try await waitUntil("re-login must start") { service.pending != nil }
+        service.lastFailureMessage = "合成失敗原因"
+        service.complete(false)
+        try await waitUntil("a failed re-login ends the load") { rejected.loadState == .error("合成失敗原因") }
+        require(!rejected.showWebView && !rejected.isRefreshing, "a failed re-login releases the load")
+        service.lastFailureMessage = nil
 
         let abandonedLogin = model()
         abandonedLogin.loadSchedule()
@@ -166,6 +180,7 @@ let timeoutMessage = "課表更新逾時，請稍後再試"
         service.complete(true)
         try await pause(200)
         require(!abandonedLogin.showWebView && abandonedLogin.loadState == .idle, "a dismissed screen's re-login loads nothing")
+        require(service.unforced == 0, "an expired session must never reuse a recent login")
         print("PASS: re-login is not cut off, the timeout restarts afterwards, one re-login per load")
 
         // School message without a timetable.
