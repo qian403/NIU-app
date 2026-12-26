@@ -120,6 +120,7 @@ struct HomeView: View {
     @State private var todayHasAnyClasses = false
     @State private var hasSchedule = false
     @State private var today = HomeView.now
+    @State private var topSafeArea = CGFloat.infinity
 
     private static let cardShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
     private static let surface = Color(.secondarySystemGroupedBackground)
@@ -157,7 +158,8 @@ struct HomeView: View {
                         }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, Theme.Spacing.xsmall)
+                    // 狀態列在側邊的裝置（iPhone Duo）上方沒有安全區域，補足距離以避開螢幕邊緣與圓角。
+                    .padding(.top, max(Theme.Spacing.xsmall, 28 - topSafeArea))
                     .padding(.bottom, Theme.Spacing.large)
                 }
                 #if DEBUG
@@ -187,6 +189,7 @@ struct HomeView: View {
                     .allowsHitTesting(false)
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topSafeArea = $0 }
             .navigationBarHidden(true)
             .navigationDestination(for: HomeRoute.self) { route in
                 destinationView(for: route.destination)
